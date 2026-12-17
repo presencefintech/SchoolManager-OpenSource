@@ -1,6 +1,6 @@
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { importApi } from '@/lib/admin/api'
-import type { ImportType, ImportJobResult, StudentDecision } from '@/lib/admin/api'
+import type { ImportType, ImportJobResult, StudentUploadOptions } from '@/lib/admin/api'
 
 // ── Import ──────────────────────────────────────────────────────────
 
@@ -15,7 +15,7 @@ export function useImportUpload() {
       type: ImportType
       file: File
       schoolId?: number
-      studentOptions?: { decisions: Record<number, StudentDecision>; fileHash: string }
+      studentOptions?: StudentUploadOptions
     }) => importApi.upload(type, file, schoolId, studentOptions),
   })
 }

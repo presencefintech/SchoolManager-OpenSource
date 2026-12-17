@@ -133,6 +133,10 @@ export function normalizeStudentListItem(raw: Record<string, unknown>): StudentL
     tuitionBalance: toAmount(raw.tuitionBalance),
     totalFees: toAmount(raw.totalFees),
     feesPaid: toAmount(raw.feesPaid),
+    studentCategory: raw.studentCategory != null ? String(raw.studentCategory) : undefined,
+    studentCategoryName: raw.studentCategoryName != null ? String(raw.studentCategoryName) : undefined,
+    studentCategoryAbbreviation: raw.studentCategoryAbbreviation != null ? String(raw.studentCategoryAbbreviation) : null,
+    studentCategoryNeedsReview: raw.studentCategoryNeedsReview === true,
   }
 }
 
@@ -234,6 +238,9 @@ export function normalizeStudentDetail(raw: Record<string, unknown>): StudentDet
     biometricStatus: String(profile.biometricStatus ?? 'PENDING'),
     scholarshipPercent: profile.scholarshipPercent != null ? Number(profile.scholarshipPercent) : undefined,
     studentCategory: (profile.studentCategory as import('@/types/admin').StudentCategory | undefined) ?? undefined,
+    studentCategoryName: profile.studentCategoryName != null ? String(profile.studentCategoryName) : undefined,
+    studentCategoryAbbreviation: profile.studentCategoryAbbreviation != null ? String(profile.studentCategoryAbbreviation) : null,
+    studentCategoryNeedsReview: profile.studentCategoryNeedsReview === true,
     customCategoryLabel:
       profile.customCategoryLabel != null
         ? String(profile.customCategoryLabel).trim() || null

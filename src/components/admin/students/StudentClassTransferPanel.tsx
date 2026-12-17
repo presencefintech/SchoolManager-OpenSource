@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRightLeft, Loader2 } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Loader2 } from 'lucide-react'
 import { studentsApi } from '@/lib/admin/api/students.api'
 import { useClasses } from '@/lib/hooks/admin/classes'
 import { getApiErrorMessage } from '@/lib/api/client'
@@ -10,6 +10,7 @@ import { useToast } from '@/providers/toast-provider'
 import { useAuth } from '@/providers/auth-provider'
 import { hasWebRole, type UserRole } from '@/types/auth'
 import { cn } from '@/lib/utils'
+import { PROFILE_INPUT, PROFILE_LABEL, ProfileCard } from './profile-ui'
 
 type Props = {
   studentId: number
@@ -63,87 +64,118 @@ export function StudentClassTransferPanel({
     onError: (err) => toast.error('Transfert impossible', getApiErrorMessage(err)),
   })
 
+  const currentLabel = currentClassName?.trim() || (currentClassId ? `#${currentClassId}` : 'Non affecté')
+  const targetLabel = classes.find((c) => c.id === targetClassId)
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5 space-y-3">
-      <div>
-        <h3 className="text-sm font-semibold text-zinc-800 flex items-center gap-1.5">
-          <ArrowRightLeft size={14} className="text-indigo-600" />
-          Transférer de classe
-        </h3>
-        <p className="text-xs text-zinc-500 mt-1">
-          Classe actuelle :{' '}
-          <span className="font-medium text-zinc-700">
-            {currentClassName?.trim() || (currentClassId ? `#${currentClassId}` : 'Non affecté')}
+    <ProfileCard
+      icon={ArrowRightLeft}
+      tone="indigo"
+      title="Changer de classe"
+      subtitle="Transfert tracé ou correction d’une erreur d’inscription"
+    >
+      <div className="space-y-4">
+        <div className="flex items-stretch gap-2">
+          <div className="min-w-0 flex-1 rounded-xl bg-zinc-50 px-3.5 py-2.5 ring-1 ring-zinc-200/70">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">Classe actuelle</p>
+            <p className="truncate text-sm font-semibold text-zinc-900">{currentLabel}</p>
+          </div>
+          <span className="flex items-center text-zinc-300" aria-hidden>
+            <ArrowRight size={18} />
           </span>
-        </p>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-2">
-        <div>
-          <label className="block text-xs font-medium text-zinc-600 mb-1">Classe cible</label>
-          <select
-            value={targetClassId === '' ? '' : String(targetClassId)}
-            onChange={(e) =>
-              setTargetClassId(e.target.value ? Number(e.target.value) : '')
-            }
-            disabled={!canWrite || mutation.isPending}
-            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+          <div
+            className={cn(
+              'min-w-0 flex-1 rounded-xl px-3.5 py-2.5',
+              targetLabel ? 'bg-indigo-50 ring-1 ring-indigo-100' : 'border border-dashed border-zinc-300 bg-white',
+            )}
           >
-            <option value="">Choisir une classe…</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.displayLabel ?? c.name}
-              </option>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">Nouvelle classe</p>
+            <p className={cn('truncate text-sm font-semibold', targetLabel ? 'text-indigo-900' : 'italic font-normal text-zinc-400')}>
+              {targetLabel ? (targetLabel.displayLabel ?? targetLabel.name) : 'À choisir'}
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <span className={PROFILE_LABEL}>Type d&apos;opération</span>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1" role="group">
+            {([
+              ['TRANSFER', 'Transfert', 'mouvement tracé'],
+              ['CORRECTION', 'Correction', 'erreur d’inscription'],
+            ] as const).map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                disabled={!canWrite || mutation.isPending}
+                onClick={() => setMode(value)}
+                className={cn(
+                  'rounded-lg px-3 py-1.5 text-left transition-colors disabled:opacity-60',
+                  mode === value ? 'bg-white shadow-sm' : 'hover:bg-white/60',
+                )}
+              >
+                <span className={cn('block text-xs font-semibold', mode === value ? 'text-zinc-900' : 'text-zinc-600')}>{label}</span>
+                <span className="block text-[11px] text-zinc-500">{hint}</span>
+              </button>
             ))}
-          </select>
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-medium text-zinc-600 mb-1">Type d&apos;opération</label>
-          <select
-            value={mode}
-            onChange={(e) => setMode(e.target.value as 'TRANSFER' | 'CORRECTION')}
-            disabled={!canWrite || mutation.isPending}
-            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>
+            <span className={PROFILE_LABEL}>Classe cible</span>
+            <select
+              value={targetClassId === '' ? '' : String(targetClassId)}
+              onChange={(e) =>
+                setTargetClassId(e.target.value ? Number(e.target.value) : '')
+              }
+              disabled={!canWrite || mutation.isPending}
+              className={PROFILE_INPUT}
+            >
+              <option value="">Choisir une classe…</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.displayLabel ?? c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className={PROFILE_LABEL}>Motif (facultatif)</span>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={
+                mode === 'CORRECTION'
+                  ? 'Ex. erreur de saisie à l’inscription'
+                  : 'Ex. réorientation en cours d’année'
+              }
+              disabled={!canWrite || mutation.isPending}
+              className={PROFILE_INPUT}
+            />
+          </label>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={!canWrite || !targetClassId || mutation.isPending}
+            onClick={() => void mutation.mutateAsync()}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm',
+              canWrite
+                ? 'bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50'
+                : 'bg-zinc-100 text-zinc-400 cursor-not-allowed shadow-none',
+            )}
           >
-            <option value="TRANSFER">Transfert (mouvement tracé)</option>
-            <option value="CORRECTION">Correction d&apos;inscription</option>
-          </select>
+            {mutation.isPending ? (
+              <Loader2 size={13} className="animate-spin" />
+            ) : (
+              <ArrowRightLeft size={13} />
+            )}
+            {mode === 'CORRECTION' ? 'Corriger la classe' : 'Transférer'}
+          </button>
         </div>
       </div>
-
-      <div>
-        <label className="block text-xs font-medium text-zinc-600 mb-1">Motif (optionnel)</label>
-        <input
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder={
-            mode === 'CORRECTION'
-              ? 'Ex. erreur de saisie à l’inscription'
-              : 'Ex. réorientation en cours d’année'
-          }
-          disabled={!canWrite || mutation.isPending}
-          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
-        />
-      </div>
-
-      <button
-        type="button"
-        disabled={!canWrite || !targetClassId || mutation.isPending}
-        onClick={() => void mutation.mutateAsync()}
-        className={cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold',
-          canWrite
-            ? 'bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50'
-            : 'bg-zinc-100 text-zinc-400 cursor-not-allowed',
-        )}
-      >
-        {mutation.isPending ? (
-          <Loader2 size={13} className="animate-spin" />
-        ) : (
-          <ArrowRightLeft size={13} />
-        )}
-        {mode === 'CORRECTION' ? 'Corriger la classe' : 'Transférer'}
-      </button>
-    </div>
+    </ProfileCard>
   )
 }

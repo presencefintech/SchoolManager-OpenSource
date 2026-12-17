@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   FileText, Plus, CheckCircle, DollarSign, RotateCcw, Layers, Trash2,
-  Info, Tag, X, Pencil,
+  Info, Tag, X, Pencil, Table2, Users, SlidersHorizontal, CalendarDays, Copy, ChevronDown,
 } from 'lucide-react'
+import { useClassFeeMatrix } from '@/lib/hooks/admin/fee-creation'
+import { cn } from '@/lib/utils'
 import {
   useAcademicSessions, useCreateFeeCategory, useUpdateFeeCategory, useDeleteFeeCategory,
   useCreateFeeStructure, useUpdateFeeStructure,
@@ -23,7 +25,6 @@ import type {
 } from '@/types/admin'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { financeApi } from '@/lib/admin/api/finance.api'
-import { Skeleton } from '@/components/ui/skeleton'
 import { StudentSearchField } from '@/components/admin/shared/student-search-field'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/providers/toast-provider'
@@ -32,6 +33,12 @@ import { FeeStructureComposer } from '@/components/admin/finance/fee-structure-c
 import { FeeGridV2Panel } from '@/components/admin/finance/fee-grid-v2-panel'
 import { CreateFeeDialog } from '@/components/admin/finance/create-fee-dialog'
 import { StudentFeeCategoriesManager } from '@/components/admin/finance/student-fee-categories-manager'
+import { StudentProfileCategoriesManager } from '@/components/admin/finance/student-profile-categories-manager'
+import { ClassFeeMatrixPanel } from '@/components/admin/finance/class-fee-matrix-panel'
+import {
+  FINANCE_CARD, FINANCE_TH, FINANCE_THEAD_ROW, FINANCE_ROW, FINANCE_BTN_PRIMARY, FINANCE_BTN_SECONDARY,
+  FinanceSectionHeader as SectionHeader, FinanceEmptyState as EmptyState, FinanceTableSkeleton,
+} from '@/components/admin/finance/finance-ui'
 import {
   isValidFeeCategoryCode,
   toFeeCategoryCode,
@@ -44,11 +51,55 @@ const BILLING_PERIOD_LABELS: Record<FeeBillingPeriod, string> = {
   MONTHLY: 'Mensuel',
 }
 
-function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message: string }) {
+/** Onglets de l'écran ; l'ancre (#…) garde les liens existants (ex. /finance/baremes). */
+const TABS = [
+  { id: 'classes', anchor: 'frais-par-classe', label: 'Frais par classe', icon: Table2 },
+  { id: 'baremes', anchor: 'baremes', label: 'Catalogue & barèmes', icon: Layers },
+  { id: 'eleves', anchor: 'categories-eleves', label: 'Catégories d’élèves', icon: Users },
+  { id: 'grille', anchor: 'grille-tarifaire-v2', label: 'Grille avancée', icon: SlidersHorizontal },
+  { id: 'factures', anchor: 'factures-eleve', label: 'Factures d’un élève', icon: FileText },
+] as const
+type TabId = (typeof TABS)[number]['id']
+
+const CARD = FINANCE_CARD
+
+const INVOICE_STATUS: Record<string, { label: string; className: string }> = {
+  PAID: { label: 'Payée', className: 'bg-emerald-50 text-emerald-700 ring-emerald-100' },
+  PARTIAL: { label: 'Partielle', className: 'bg-sky-50 text-sky-700 ring-sky-100' },
+  PARTIALLY_PAID: { label: 'Partielle', className: 'bg-sky-50 text-sky-700 ring-sky-100' },
+  PENDING: { label: 'En attente', className: 'bg-amber-50 text-amber-700 ring-amber-100' },
+  UNPAID: { label: 'Impayée', className: 'bg-amber-50 text-amber-700 ring-amber-100' },
+  DUE: { label: 'À payer', className: 'bg-amber-50 text-amber-700 ring-amber-100' },
+  UPCOMING: { label: 'À venir', className: 'bg-zinc-100 text-zinc-600 ring-zinc-200' },
+  OVERDUE: { label: 'En retard', className: 'bg-red-50 text-red-700 ring-red-100' },
+  CANCELLED: { label: 'Annulée', className: 'bg-zinc-100 text-zinc-500 ring-zinc-200' },
+}
+
+function KpiCard({
+  icon: Icon, label, value, hint, tone = 'zinc',
+}: {
+  icon: React.ElementType
+  label: string
+  value: React.ReactNode
+  hint?: React.ReactNode
+  tone?: 'emerald' | 'sky' | 'amber' | 'zinc'
+}) {
+  const tones = {
+    emerald: 'bg-emerald-50 text-emerald-600 ring-emerald-100',
+    sky: 'bg-sky-50 text-sky-600 ring-sky-100',
+    amber: 'bg-amber-50 text-amber-600 ring-amber-100',
+    zinc: 'bg-zinc-50 text-zinc-600 ring-zinc-100',
+  }
   return (
-    <div className="py-12 text-center">
-      <Icon size={28} className="mx-auto text-zinc-300 mb-2" />
-      <p className="text-sm text-zinc-400">{message}</p>
+    <div className={cn(CARD, 'p-4 flex items-start gap-3')}>
+      <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1', tones[tone])}>
+        <Icon size={18} />
+      </span>
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{label}</p>
+        <p className="mt-0.5 text-xl font-bold text-zinc-900 tabular-nums truncate">{value}</p>
+        {hint && <p className="mt-0.5 text-xs text-zinc-500 truncate">{hint}</p>}
+      </div>
     </div>
   )
 }
@@ -390,6 +441,35 @@ export default function FacturesPage() {
   const { data: invoices = [], isLoading: loadingInvoices } = useStudentInvoices(activeStudentId)
   const savingFee = creatingFee || updatingFee
 
+  // Onglet actif, synchronisé avec l'ancre de l'URL.
+  const [tab, setTab] = useState<TabId>('classes')
+  useEffect(() => {
+    const fromHash = () => {
+      const anchor = window.location.hash.replace('#', '')
+      const found = TABS.find((t) => t.anchor === anchor || t.id === anchor)
+      if (found) setTab(found.id)
+    }
+    fromHash()
+    window.addEventListener('hashchange', fromHash)
+    return () => window.removeEventListener('hashchange', fromHash)
+  }, [])
+  function selectTab(id: TabId) {
+    setTab(id)
+    const anchor = TABS.find((t) => t.id === id)?.anchor
+    if (anchor) window.history.replaceState(null, '', `#${anchor}`)
+  }
+
+  // Indicateurs (même requête que le tableau « Frais par classe » : cache partagé).
+  const { data: matrix } = useClassFeeMatrix(selectedSessionId)
+  const kpis = useMemo(() => {
+    const rows = matrix?.rows ?? []
+    return {
+      fees: new Set(rows.map((r) => r.feeKey)).size,
+      classes: new Set(rows.filter((r) => r.scope.type === 'CLASS').map((r) => r.scope.id)).size,
+      categories: matrix?.categories.length ?? 0,
+    }
+  }, [matrix])
+
   const classById = useMemo(
     () => new Map(classes.map((c) => [c.id, c.name])),
     [classes],
@@ -516,30 +596,130 @@ export default function FacturesPage() {
 
   return (
     <div className="space-y-6">
+      {/* ── En-tête ─────────────────────────────────────────────────────── */}
       <motion.div
-        className="flex items-center justify-between"
+        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-600 p-6 text-white shadow-sm"
         initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
       >
-        <div>
-          <h1 className="text-2xl font-bold text-zinc-900">Factures & Frais</h1>
-          <p className="text-sm text-zinc-500 mt-0.5">
-            Catégories et barèmes — visibles automatiquement au guichet finance
-          </p>
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-emerald-100/90">Finance · Facturation</p>
+            <h1 className="mt-1 text-2xl font-bold">Factures &amp; frais</h1>
+            <p className="mt-1 max-w-xl text-sm text-emerald-50/90">
+              Prix par classe et par catégorie d&apos;élève, barèmes et factures — repris automatiquement au guichet,
+              à l&apos;inscription et en Mobile Money.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-sm ring-1 ring-white/25 backdrop-blur">
+              <CalendarDays size={14} className="text-emerald-100" />
+              <span className="sr-only">Année scolaire</span>
+              <select
+                value={selectedSessionId || ''}
+                onChange={(e) => setSelectedSessionId(Number(e.target.value))}
+                className="bg-transparent font-medium text-white focus:outline-none [&>option]:text-zinc-900"
+              >
+                {sessions.length === 0 && <option value="">Aucune année</option>}
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}{s.isCurrent ? ' (en cours)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowCreateFee(true)}
+              disabled={!selectedSession}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-emerald-700 shadow-sm hover:bg-emerald-50 disabled:opacity-50"
+              title="Unique, en tranches (T1/T2/T3) ou mensuel : toutes les échéances en une saisie"
+            >
+              <Plus size={15} /> Créer un frais
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreateFee(true)}
-          disabled={!selectedSession}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-          title="Unique, en tranches (T1/T2/T3) ou mensuel : toutes les échéances en une saisie"
-        >
-          <Plus size={14} /> Créer un frais
-        </button>
       </motion.div>
 
-      <div className="rounded-2xl border border-sky-100 bg-sky-50/80 px-4 py-4 space-y-3">
-        <div className="flex items-start gap-3">
-          <Info size={16} className="text-sky-600 shrink-0 mt-0.5" />
+      {/* ── Indicateurs ─────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiCard
+          icon={CalendarDays}
+          tone="emerald"
+          label="Année scolaire"
+          value={selectedSession?.label ?? '—'}
+          hint={selectedSession ? (selectedSession.status === 'OPEN' ? 'Ouverte · prix modifiables' : 'Clôturée · prix figés') : undefined}
+        />
+        <KpiCard
+          icon={Table2}
+          tone="sky"
+          label="Frais par classe"
+          value={kpis.fees}
+          hint={`${kpis.classes} classe(s) tarifée(s) · ${kpis.categories} catégorie(s) d’élève`}
+        />
+        <KpiCard
+          icon={Layers}
+          tone="amber"
+          label="Barèmes actifs"
+          value={loadingFeeStructures ? '…' : feeStructures.length}
+          hint="Bloc « Catalogue & barèmes »"
+        />
+        <KpiCard
+          icon={Tag}
+          label="Catégories de frais"
+          value={loadingCategories ? '…' : feeCategories.length}
+          hint="Scolarité, fonctionnement, …"
+        />
+      </div>
+
+      {/* ── Onglets ─────────────────────────────────────────────────────── */}
+      <nav
+        role="tablist"
+        aria-label="Sections de l’écran Factures"
+        className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto rounded-2xl border border-zinc-200/70 bg-white/90 p-1 shadow-sm backdrop-blur"
+      >
+        {TABS.map((t) => {
+          const active = tab === t.id
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => selectTab(t.id)}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors',
+                active ? 'bg-emerald-600 text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
+              )}
+            >
+              <t.icon size={15} />
+              {t.label}
+            </button>
+          )
+        })}
+      </nav>
+
+      {/* ── Frais par classe ────────────────────────────────────────────── */}
+      {tab === 'classes' && (
+        selectedSessionId > 0 ? (
+          <div id="frais-par-classe">
+            <ClassFeeMatrixPanel sessionId={selectedSessionId} sessionLabel={selectedSession?.label} />
+          </div>
+        ) : (
+          <div className={CARD}><EmptyState icon={CalendarDays} message="Choisissez une année scolaire" /></div>
+        )
+      )}
+
+      {/* ── Catalogue & barèmes ─────────────────────────────────────────── */}
+      {tab === 'baremes' && (
+      <div id="baremes" className="space-y-6">
+      <details className="group rounded-2xl border border-sky-100 bg-sky-50/70 px-4 py-3">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-sky-900">
+          <Info size={15} className="text-sky-600" />
+          Comment fonctionnent les barèmes ? (minerval mois par mois)
+          <ChevronDown size={14} className="ml-auto text-sky-500 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-3 flex items-start gap-3">
           <div className="text-sm text-sky-900 space-y-2">
             <p>
               Les barèmes alimentent l&apos;échéancier du guichet{' '}
@@ -567,43 +747,44 @@ export default function FacturesPage() {
             </ol>
           </div>
         </div>
-      </div>
+      </details>
 
-      <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm">
-        <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Tag size={14} className="text-zinc-400" />
-            <h3 className="text-sm font-semibold text-zinc-900">Catégories de frais</h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingCategory(null)
-              setShowCategoryModal(true)
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-          >
-            <Plus size={12} /> Nouvelle catégorie
-          </button>
-        </div>
+      <div className={CARD}>
+        <SectionHeader
+          icon={Tag}
+          title="Catégories de frais"
+          subtitle="Nature et périodicité de chaque frais (mensuel, annuel, ponctuel)"
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCategory(null)
+                setShowCategoryModal(true)
+              }}
+              className={FINANCE_BTN_SECONDARY}
+            >
+              <Plus size={12} /> Nouvelle catégorie
+            </button>
+          }
+        />
         {loadingCategories ? (
-          <div className="p-5 space-y-2">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-10" />)}</div>
+          <FinanceTableSkeleton rows={2} />
         ) : feeCategories.length === 0 ? (
           <EmptyState icon={Tag} message="Aucune catégorie — créez-en une pour commencer" />
         ) : (
           <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-zinc-100 bg-zinc-50/50">
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Nom</th>
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Code</th>
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Périodicité</th>
+              <tr className={FINANCE_THEAD_ROW}>
+                <th className={`text-left ${FINANCE_TH}`}>Nom</th>
+                <th className={`text-left ${FINANCE_TH}`}>Code</th>
+                <th className={`text-left ${FINANCE_TH}`}>Périodicité</th>
                 <th className="px-5 py-3" />
               </tr>
             </thead>
             <tbody>
               {feeCategories.map((cat) => (
-                <tr key={cat.id} className="border-b border-zinc-50 hover:bg-zinc-50/50">
+                <tr key={cat.id} className={FINANCE_ROW}>
                   <td className="px-5 py-3 font-medium text-zinc-900">{cat.name}</td>
                   <td className="px-5 py-3 font-mono text-xs text-zinc-500">{cat.code}</td>
                   <td className="px-5 py-3 text-zinc-600">
@@ -673,21 +854,94 @@ export default function FacturesPage() {
         }}
       />
 
-      <div id="categories-eleves">
-        <StudentFeeCategoriesManager />
+      <div className={CARD}>
+        <SectionHeader
+          icon={Layers}
+          title="Barèmes de la session"
+          subtitle={selectedSession?.label ?? (selectedSessionId > 0 ? `Session #${selectedSessionId}` : undefined)}
+          action={
+            <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 tabular-nums">
+              {feeStructures.length} barème(s)
+            </span>
+          }
+        />
+        {loadingFeeStructures ? (
+          <FinanceTableSkeleton rows={3} />
+        ) : feeStructures.length === 0 ? (
+          <EmptyState icon={Layers} message="Aucun barème pour cette session" />
+        ) : (
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className={FINANCE_THEAD_ROW}>
+                <th className={`text-left ${FINANCE_TH}`}>Libellé</th>
+                <th className={`text-left ${FINANCE_TH}`}>Catégorie</th>
+                <th className={`text-left ${FINANCE_TH}`}>Classe</th>
+                <th className={`text-left ${FINANCE_TH}`}>Mode</th>
+                <th className={`text-right ${FINANCE_TH}`}>Montant</th>
+                <th className="px-5 py-3" />
+              </tr>
+            </thead>
+            <tbody>
+              {feeStructures.map((fs) => (
+                <tr key={fs.id} className={FINANCE_ROW}>
+                  <td className="px-5 py-3 font-medium text-zinc-900">{fs.label}</td>
+                  <td className="px-5 py-3 text-zinc-600">
+                    {fs.categoryName ?? '—'}
+                    {fs.billingPeriod
+                      ? ` · ${BILLING_PERIOD_LABELS[fs.billingPeriod as FeeBillingPeriod] ?? fs.billingPeriod}`
+                      : ''}
+                  </td>
+                  <td className="px-5 py-3 text-zinc-500 text-xs">
+                    {fs.classId ? (classById.get(fs.classId) ?? `Classe #${fs.classId}`) : 'Toutes'}
+                  </td>
+                  <td className="px-5 py-3 text-xs">
+                    <span
+                      className={
+                        fs.assignmentMode === 'EXPLICIT'
+                          ? 'rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-100'
+                          : 'rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800 ring-1 ring-emerald-100'
+                      }
+                    >
+                      {fs.assignmentMode === 'EXPLICIT' ? 'Optionnel' : 'Auto'}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right font-semibold text-zinc-800 tabular-nums">
+                    {formatMoney(Number(fs.amount), fs.currency === 'CDF' ? 'CDF' : 'USD')}
+                  </td>
+                  <td className="px-5 py-3">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => startEditFee(fs)}
+                        className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-50"
+                      >
+                        <Pencil size={11} /> Éditer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteFeeTarget({ id: fs.id, label: fs.label })}
+                        className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-red-100 text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 size={11} /> Désactiver
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        )}
       </div>
 
-      {selectedSessionId > 0 && (
-        <div id="grille-tarifaire-v2">
-          <FeeGridV2Panel sessionId={selectedSessionId} />
-        </div>
-      )}
-
-      <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm p-5">
-        <h3 className="text-sm font-semibold text-zinc-900 mb-1">Cloner le catalogue d’une session</h3>
-        <p className="text-xs text-zinc-400 mb-3">
-          Copie catégories + barèmes vers la session sélectionnée ci-dessus.
-        </p>
+      <div className={CARD}>
+        <SectionHeader
+          icon={Copy}
+          title="Cloner le catalogue d’une session"
+          subtitle="Copie catégories + barèmes vers l’année sélectionnée en haut de l’écran"
+        />
+        <div className="p-5">
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label className="block text-xs font-medium text-zinc-500 mb-1">Session source</label>
@@ -727,101 +981,47 @@ export default function FacturesPage() {
           </button>
         </div>
         {cloneMsg && <p className="mt-2 text-xs text-zinc-600">{cloneMsg}</p>}
-      </div>
-
-      <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm">
-        <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Layers size={14} className="text-zinc-400" />
-            <h3 className="text-sm font-semibold text-zinc-900">Barèmes de la session</h3>
-          </div>
-          {selectedSessionId > 0 && (
-            <span className="text-xs text-zinc-400">
-              {sessions.find((s) => s.id === selectedSessionId)?.label ?? `Session #${selectedSessionId}`}
-            </span>
-          )}
         </div>
-        {loadingFeeStructures ? (
-          <div className="p-5 space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10" />)}</div>
-        ) : feeStructures.length === 0 ? (
-          <EmptyState icon={Layers} message="Aucun barème pour cette session" />
+      </div>
+      </div>
+      )}
+
+      {/* ── Catégories d'élèves ─────────────────────────────────────────── */}
+      {tab === 'eleves' && (
+        <div id="categories-eleves" className="space-y-6">
+          <StudentProfileCategoriesManager />
+          <StudentFeeCategoriesManager />
+        </div>
+      )}
+
+      {/* ── Grille avancée ──────────────────────────────────────────────── */}
+      {tab === 'grille' && (
+        selectedSessionId > 0 ? (
+          <div id="grille-tarifaire-v2">
+            <FeeGridV2Panel sessionId={selectedSessionId} />
+          </div>
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-zinc-100 bg-zinc-50/50">
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Libellé</th>
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Catégorie</th>
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Classe</th>
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Mode</th>
-                <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Montant</th>
-                <th className="px-5 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {feeStructures.map((fs) => (
-                <tr key={fs.id} className="border-b border-zinc-50 hover:bg-zinc-50/50">
-                  <td className="px-5 py-3 font-medium text-zinc-900">{fs.label}</td>
-                  <td className="px-5 py-3 text-zinc-600">
-                    {fs.categoryName ?? '—'}
-                    {fs.billingPeriod
-                      ? ` · ${BILLING_PERIOD_LABELS[fs.billingPeriod as FeeBillingPeriod] ?? fs.billingPeriod}`
-                      : ''}
-                  </td>
-                  <td className="px-5 py-3 text-zinc-500 text-xs">
-                    {fs.classId ? (classById.get(fs.classId) ?? `Classe #${fs.classId}`) : 'Toutes'}
-                  </td>
-                  <td className="px-5 py-3 text-xs">
-                    <span
-                      className={
-                        fs.assignmentMode === 'EXPLICIT'
-                          ? 'rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-800'
-                          : 'rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-800'
-                      }
-                    >
-                      {fs.assignmentMode === 'EXPLICIT' ? 'Optionnel' : 'Auto'}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3 text-zinc-600 tabular-nums">
-                    {formatMoney(Number(fs.amount), fs.currency === 'CDF' ? 'CDF' : 'USD')}
-                  </td>
-                  <td className="px-5 py-3">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => startEditFee(fs)}
-                        className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-50"
-                      >
-                        <Pencil size={11} /> Éditer
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteFeeTarget({ id: fs.id, label: fs.label })}
-                        className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-red-100 text-red-600 hover:bg-red-50"
-                      >
-                        <Trash2 size={11} /> Désactiver
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </div>
+          <div className={CARD}><EmptyState icon={CalendarDays} message="Choisissez une année scolaire" /></div>
+        )
+      )}
 
-      <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm">
-        <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-zinc-900">Factures d&apos;un élève</h3>
-          <button onClick={() => setShowGenerateModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-xs text-white font-medium hover:bg-emerald-700">
-            <Plus size={12} /> Générer facture
-          </button>
-        </div>
+      {/* ── Factures d'un élève ─────────────────────────────────────────── */}
+      {tab === 'factures' && (
+      <div id="factures-eleve" className={CARD}>
+        <SectionHeader
+          icon={FileText}
+          title="Factures d’un élève"
+          subtitle="Recherchez un élève pour voir ses factures, appliquer une remise ou resynchroniser son solde"
+          action={
+            <button onClick={() => setShowGenerateModal(true)}
+              className={FINANCE_BTN_PRIMARY}>
+              <Plus size={12} /> Générer facture
+            </button>
+          }
+        />
         <div className="px-5 py-4 border-b border-zinc-100">
-          <div className="flex gap-2 items-end">
-            <div className="flex-1 max-w-sm">
+          <div className="flex flex-wrap gap-2 items-end">
+            <div className="flex-1 min-w-[14rem] max-w-sm">
               <StudentSearchField
                 studentId={activeStudentId}
                 onSelect={(id) => setActiveStudentId(id)}
@@ -839,29 +1039,29 @@ export default function FacturesPage() {
         </div>
         {activeStudentId > 0 ? (
           loadingInvoices ? (
-            <div className="p-6 space-y-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-12" />)}</div>
+            <FinanceTableSkeleton rows={3} />
           ) : (invoices as { id: number; label?: string; description?: string; amount?: number; totalAmount?: number; status?: string; dueDate?: string }[]).length === 0 ? (
             <EmptyState icon={FileText} message="Aucune facture pour cet élève" />
           ) : (
             <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-zinc-100 bg-zinc-50/50">
-                  <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Libellé</th>
-                  <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Montant</th>
-                  <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Statut</th>
-                  <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500">Échéance</th>
+                <tr className={FINANCE_THEAD_ROW}>
+                  <th className={`text-left ${FINANCE_TH}`}>Libellé</th>
+                  <th className={`text-right ${FINANCE_TH}`}>Montant</th>
+                  <th className={`text-left ${FINANCE_TH}`}>Statut</th>
+                  <th className={`text-left ${FINANCE_TH}`}>Échéance</th>
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
               <tbody>
                 {(invoices as { id: number; label?: string; description?: string; amount?: number; totalAmount?: number; status?: string; dueDate?: string }[]).map((inv) => (
-                  <tr key={inv.id} className="border-b border-zinc-50 hover:bg-zinc-50/50">
+                  <tr key={inv.id} className={FINANCE_ROW}>
                     <td className="px-5 py-3.5 font-medium text-zinc-900">{inv.label ?? inv.description ?? '—'}</td>
-                    <td className="px-5 py-3.5 text-zinc-700 font-medium">{formatMoney(Number(inv.amount ?? inv.totalAmount ?? 0))}</td>
+                    <td className="px-5 py-3.5 text-right text-zinc-800 font-semibold tabular-nums">{formatMoney(Number(inv.amount ?? inv.totalAmount ?? 0))}</td>
                     <td className="px-5 py-3.5">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${inv.status === 'PAID' ? 'bg-emerald-50 text-emerald-700' : inv.status === 'PENDING' ? 'bg-amber-50 text-amber-700' : 'bg-zinc-100 text-zinc-500'}`}>
-                        {inv.status ?? '—'}
+                      <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium ring-1', (inv.status && INVOICE_STATUS[inv.status]?.className) ?? 'bg-zinc-100 text-zinc-500 ring-zinc-200')}>
+                        {(inv.status && INVOICE_STATUS[inv.status]?.label) ?? inv.status ?? '—'}
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-zinc-400 text-xs">{inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('fr-FR') : '—'}</td>
@@ -878,12 +1078,10 @@ export default function FacturesPage() {
             </div>
           )
         ) : (
-          <div className="px-5 py-10 text-center">
-            <FileText size={24} className="mx-auto text-zinc-300 mb-2" />
-            <p className="text-sm text-zinc-400">Recherchez un élève pour voir ses factures</p>
-          </div>
+          <EmptyState icon={FileText} message="Recherchez un élève pour voir ses factures" hint="Nom, prénom ou matricule" />
         )}
       </div>
+      )}
 
       {showCreateFee && selectedSession && (
         <CreateFeeDialog academicYear={selectedSession} onClose={() => setShowCreateFee(false)} />

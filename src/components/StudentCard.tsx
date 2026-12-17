@@ -27,6 +27,7 @@ export function StudentCard({ data, preview = false, className, onReady, onCardE
   const [assets, setAssets] = useState<StudentCardAssets | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [photoUnavailable, setPhotoUnavailable] = useState(false)
 
   const setCardRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -70,6 +71,7 @@ export function StudentCard({ data, preview = false, className, onReady, onCardE
     setLoading(true)
     setError(null)
     setAssets(null)
+    setPhotoUnavailable(false)
 
     prepareStudentCardAssets(dataRef.current)
       .then((resolved) => {
@@ -120,7 +122,24 @@ export function StudentCard({ data, preview = false, className, onReady, onCardE
       )}
 
       {!loading && assets && (
-        <StudentCardPreview ref={setCardRef} data={data} assets={assets} />
+        <StudentCardPreview
+          ref={setCardRef}
+          data={data}
+          assets={assets}
+          onPhotoUnavailable={() => setPhotoUnavailable(true)}
+        />
+      )}
+
+      {!loading && photoUnavailable && (
+        <p className="text-[10px] text-amber-700 font-medium mt-2 text-center max-w-xs print:hidden">
+          Fichier photo illisible ou introuvable : les initiales la remplacent. Remettez la photo sur la fiche de l&apos;élève.
+        </p>
+      )}
+
+      {!loading && !photoUnavailable && assets?.photoLoadFailed && (
+        <p className="text-[10px] text-amber-700 font-medium mt-2 text-center max-w-xs print:hidden">
+          Photo non préparée pour le PDF : les initiales y figureraient. Réessayez avant de télécharger.
+        </p>
       )}
 
       {!loading && assets?.qrScannable && (

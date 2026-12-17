@@ -52,7 +52,7 @@ function PasswordRequirements({ password }: { password: string }) {
   if (!password) return null
 
   return (
-    <ul className="mt-3 space-y-1.5 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5">
+    <ul className="mt-2 space-y-1.5 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5">
       {requirements.map((req) => (
         <li key={req.id} className="flex items-center gap-2 text-xs">
           <CheckCircle2
@@ -87,6 +87,74 @@ function StrengthBar({ password }: { password: string }) {
         ))}
       </div>
       <p className="text-[11px] text-zinc-400 mt-1">{labels[Math.max(0, score - 1)] ?? 'Faible'}</p>
+    </div>
+  )
+}
+
+/**
+ * Lien expiré ou code SMS expiré : nouvel envoi aux coordonnées de l'invitation.
+ * La réponse est la même que l'invitation existe ou non.
+ */
+function RenewInvitationLink({ token }: { token: string }) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
+  const [message, setMessage] = useState('')
+
+  if (!token) {
+    return (
+      <p className="mt-6 text-center text-xs text-zinc-400">
+        Lien incomplet ? Ouvrez le lien reçu par e-mail ou SMS, ou contactez l&apos;administrateur
+        de votre établissement.
+      </p>
+    )
+  }
+
+  async function renew() {
+    setState('sending')
+    try {
+      const res = await fetch('/api/auth/invitation-renew', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(resolveApiErrorMessage(data, 'Envoi impossible pour le moment.'))
+      setMessage(
+        typeof data?.message === 'string'
+          ? data.message
+          : 'Si cette invitation est encore en attente, un nouveau lien vient d’être envoyé.',
+      )
+      setState('sent')
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Envoi impossible pour le moment.')
+      setState('error')
+    }
+  }
+
+  return (
+    <div className="mt-6 text-center text-xs text-zinc-500 space-y-2">
+      {state === 'sent' ? (
+        <p className="text-emerald-700" role="status">
+          {message} Utilisez le nouveau lien : celui-ci n&apos;est plus valable.
+        </p>
+      ) : (
+        <>
+          <p>Lien expiré ou code SMS non reçu ?</p>
+          <button
+            type="button"
+            onClick={() => void renew()}
+            disabled={state === 'sending'}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+          >
+            {state === 'sending' && <Loader2 size={13} className="animate-spin" />}
+            Recevoir un nouveau lien
+          </button>
+          {state === 'error' && (
+            <p className="text-red-600" role="alert">
+              {message}
+            </p>
+          )}
+        </>
+      )}
     </div>
   )
 }
@@ -406,9 +474,7 @@ function ActivateContent() {
           )}
         </div>
 
-        <p className="mt-6 text-center text-xs text-zinc-400">
-          Lien expiré ou déjà utilisé ? Contactez l&apos;administrateur de votre établissement.
-        </p>
+        <RenewInvitationLink token={token} />
         <p className="mt-2 text-center text-[11px] text-zinc-300">
           © 2026 SchoolManager · Accès réservé au personnel autorisé
         </p>

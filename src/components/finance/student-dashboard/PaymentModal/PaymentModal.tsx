@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { UnpricedAlert } from '@/components/admin/student-categories/category-alerts'
+import { useUnpricedStudents } from '@/lib/admin/student-categories/hooks'
 import Link from 'next/link'
 import {
   AlertTriangle,
@@ -34,6 +36,11 @@ import {
   toMoneyNumber,
 } from '@/lib/finance/student-category-labels'
 import { financeRoleApi } from '@/lib/finance/api/finance.api'
+import {
+  buildFreeAmountPayload,
+  describeAllocation,
+  type FreeAmountAllocation,
+} from '@/lib/finance/free-amount'
 import { formatMoney, type FinanceCurrencyCode } from '@/lib/finance/currency'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { useQueryClient } from '@tanstack/react-query'
@@ -70,6 +77,7 @@ import {
   buildPaymentFeeLines,
   feeScheduleLineKey,
   formatFeePeriodLabel,
+  isStandaloneObligationLine,
   lineRemainingAmount,
 } from '@/lib/finance/fee-schedule.utils'
 import type { FeeAttributionValue } from '@/components/finance/fee-attribution-picker'
@@ -164,6 +172,9 @@ export function PaymentModal({
   const isCrossCampus = Boolean(wallet?.isCrossSite && wallet?.enrollmentSchoolId)
   const { data: currencyConfig } = useFinanceCurrencyConfig()
   const { data: recentPayments } = useStudentConfirmedPayments(open ? studentId : 0)
+  // Catégorie sans tarif dans la classe : alerte au guichet, l'encaissement reste possible.
+  const { index: unpricedIndex } = useUnpricedStudents(open && studentId > 0)
+  const unpricedEntry = unpricedIndex.get(studentId)
   const { data: catalogPeriodStatus } = useStudentFeePeriodStatus(
     studentId,
     isCatalogMode ? catalog?.feeStructureId : undefined,
@@ -454,6 +465,40 @@ export function PaymentModal({
     return editedLines.reduce((s, l) => s + l.amount, 0)
   }, [isCatalogMode, catalogAmount, editedLines])
 
+  // Montant libre (sans barème) : le serveur répartit sur les échéances les plus anciennes.
+  const isFreeAmount = isCatalogMode && !catalog?.feeStructureId
+  const [freePreview, setFreePreview] = useState<{
+    amount: number
+    data: FreeAmountAllocation | null
+    error: string | null
+  } | null>(null)
+  useEffect(() => {
+    if (!open || !isFreeAmount || totalAmount <= 0) {
+      setFreePreview(null)
+      return
+    }
+    let cancelled = false
+    const amount = Number(totalAmount.toFixed(2))
+    const timer = setTimeout(() => {
+      financeRoleApi
+        .allocationPreview({ studentId, amount, amountCurrency: currency === 'CDF' ? 'CDF' : 'USD' })
+        .then((data) => {
+          if (!cancelled) setFreePreview({ amount, data, error: null })
+        })
+        .catch((err) => {
+          if (!cancelled) setFreePreview({ amount, data: null, error: getApiErrorMessage(err) })
+        })
+    }, 400)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [open, isFreeAmount, totalAmount, studentId, currency])
+  const freePreviewReady =
+    !isFreeAmount ||
+    (freePreview?.data != null && freePreview.amount === Number(totalAmount.toFixed(2)))
+  const freeLines = freePreview?.data ? describeAllocation(freePreview.data) : []
+
   const isPartialPay = useMemo(() => {
     if (isCatalogMode || editedLines.length === 0) return false
     return editedLines.some((sel) => sel.amount + 0.001 < lineRemainingAmount(sel.line))
@@ -635,6 +680,10 @@ export function PaymentModal({
       return false
     }
 
+    if (isFreeAmount && !freePreviewReady) {
+      setErrorMsg(freePreview?.error ?? 'Répartition du montant en cours de calcul…')
+      return false
+    }
     if (isCatalogMode && catalog) {
       if (catalog.feeStructureId) {
         const periodError = validateManualCatalogPeriod(
@@ -736,6 +785,12 @@ export function PaymentModal({
           ? obligationByFeeStructureId.get(catalog.feeStructureId)
           : undefined
 
+      // Échéances « Créer un frais » (sans barème) : encaissées sur le site d'inscription uniquement.
+      if (isCrossCampus && editedLines.some((sel) => isStandaloneObligationLine(sel.line))) {
+        setErrorMsg('Ces échéances s’encaissent sur le site d’inscription de l’élève.')
+        return
+      }
+
       const mapCrossMethod = (): 'CASH' | 'MOBILE_MONEY' | 'CARD' => {
         if (method === 'CASH') return 'CASH'
         if (method === 'CARD') return 'CARD'
@@ -756,6 +811,8 @@ export function PaymentModal({
               fees: feeLines.length > 1 ? feeLines : undefined,
               idempotencyKey,
             })
+          : isFreeAmount
+            ? await processPayment(buildFreeAmountPayload(payloadBase, totalAmount, currency))
           : isCatalogMode && catalog
             ? await processPayment({
                 ...payloadBase,
@@ -939,6 +996,12 @@ export function PaymentModal({
             <X size={18} />
           </button>
         </div>
+
+        {!successPaymentId && unpricedEntry && (
+          <div className="shrink-0 px-4 pb-2 sm:px-6">
+            <UnpricedAlert entry={unpricedEntry} context="caisse" studentId={studentId} />
+          </div>
+        )}
 
         {successPaymentId ? (
           <div className="px-4 sm:px-6 pb-6 space-y-4 overflow-y-auto min-h-0 flex-1">
@@ -1243,8 +1306,20 @@ export function PaymentModal({
                     {catalog.monthYear ? ` · ${catalog.monthYear}` : ''}
                   </p>
                 ) : (
-                  <p className="text-xs text-zinc-500">Montant libre (sans barème)</p>
+                  <p className="text-xs text-zinc-500">
+                    Montant libre : imputé sur les échéances les plus anciennes
+                  </p>
                 )}
+                {isFreeAmount && freePreview?.error ? (
+                  <p className="text-xs text-red-600">{freePreview.error}</p>
+                ) : null}
+                {isFreeAmount && freeLines.length > 0 ? (
+                  <ul className="text-xs text-violet-800 space-y-0.5">
+                    {freeLines.map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                ) : null}
                 <input
                   type="number"
                   min={0.01}
@@ -1582,7 +1657,9 @@ export function PaymentModal({
                 {isCatalogMode
                   ? catalog?.feeStructureId
                     ? `Barème #${catalog.feeStructureId}${catalog.monthYear ? ` · ${catalog.monthYear}` : ''}`
-                    : 'Montant libre'
+                    : freeLines.length
+                      ? `Montant libre · ${freeLines.join(' · ')}`
+                      : 'Montant libre'
                   : `${editedLines.length} ligne${editedLines.length > 1 ? 's' : ''} d'échéancier`}
               </p>
             </div>
@@ -1633,7 +1710,7 @@ export function PaymentModal({
               </button>
               <button
                 type="submit"
-                disabled={isPending || requiresCashSession || totalAmount <= 0}
+                disabled={isPending || requiresCashSession || totalAmount <= 0 || !freePreviewReady}
                 className={cn(
                   'flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl',
                   'text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50',
@@ -1670,7 +1747,9 @@ export function PaymentModal({
         isCatalogMode
           ? catalog?.feeStructureId
             ? `Hors échéancier · barème #${catalog.feeStructureId}`
-            : 'Hors échéancier · montant libre'
+            : freeLines.length
+              ? `Montant libre · ${freeLines.join(' · ')}`
+              : 'Hors échéancier · montant libre'
           : `${editedLines.length} ligne(s) d'échéancier${isPartialPay ? ' · paiement partiel' : ''}`,
         hasOpenSession ? `Session caisse #${session?.id}` : 'Hors session caisse',
         exchangeRate

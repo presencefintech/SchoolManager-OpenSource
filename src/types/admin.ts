@@ -266,6 +266,14 @@ export interface StudentListItem {
   tuitionBalance?: number
   totalFees?: number
   feesPaid?: number
+  /** Catégorie d'élève de l'école (code : STANDARD, NOUVEAU…) — absente sur un serveur ancien. */
+  studentCategory?: string
+  /** Libellé de la catégorie (ex. « Ancien », « Nouveau »). */
+  studentCategoryName?: string
+  /** Abréviation de l'école (« A.E.E ») — backend #119. */
+  studentCategoryAbbreviation?: string | null
+  /** Catégorie provisoire posée par un import, à confirmer — backend #119. */
+  studentCategoryNeedsReview?: boolean
 }
 
 export interface StudentDetail {
@@ -296,6 +304,12 @@ export interface StudentDetail {
   scholarshipPercent?: number
   /** Catégorie tarifaire V2 (Nouveau, Enfant de personnel, Boursier…) */
   studentCategory?: StudentCategory
+  /** Libellé de la catégorie d'élève (ex. « Ancien », « Nouveau »). */
+  studentCategoryName?: string
+  /** Abréviation de l'école (« A.E.E ») — backend #119. */
+  studentCategoryAbbreviation?: string | null
+  /** Catégorie provisoire posée par un import, à confirmer — backend #119. */
+  studentCategoryNeedsReview?: boolean
   /** Libellé dynamique école (Famille Nombreuse, Orphelin, Cas Social…) */
   customCategoryLabel?: string | null
   /** N° court scolaire (3–4 chiffres) */
@@ -485,8 +499,8 @@ export interface CreateEnrollmentPayload {
   matricule?: string
   status?: 'ACTIVE' | 'PENDING_ENROLLMENT' | 'INACTIVE' | 'SUSPENDED'
   scholarshipPercent?: number
-  /** Catégorie tarifaire V2 (défaut STANDARD / Ancien) */
-  studentCategory?: StudentCategory
+  /** Code de la catégorie d'élève de l'école (défaut STANDARD) — Ancien, Nouveau… */
+  studentCategory?: StudentCategory | string
   /** Catégories tarifaires dynamiques de l'école (plusieurs possibles) */
   studentFeeCategoryIds?: number[]
   /** N° court 3–4 chiffres — auto-alloué si omis */
@@ -819,9 +833,130 @@ export interface OptionRef {
   schoolId?: number
 }
 
+export interface StructureImpact {
+  classes: number
+  students: number
+}
+
+export interface StructureTreeClass {
+  id: number
+  name: string
+  academicYear: string | null
+  optionId: number
+  studentsCount: number
+}
+
+export interface StructureTreeOption extends OptionRef {
+  classesCount: number
+  studentsCount: number
+  classes: StructureTreeClass[]
+}
+
+export type StructureKind = 'section' | 'option'
+
+export type StructureUsageKind =
+  | 'options' | 'classes' | 'students' | 'feeRules' | 'subjectDomains' | 'evaluationSlots'
+  | 'directors' | 'announcements' | 'parentMeetings'
+
+export interface StructureBlocker {
+  kind: StructureUsageKind
+  count: number
+  label: string
+}
+
+export interface StructureUsage {
+  id: number
+  counts: Partial<Record<StructureUsageKind, number>>
+  blockers: StructureBlocker[]
+  deletable: boolean
+}
+
+export interface StructureMergeConflict {
+  kind: 'class' | 'feeRule' | 'subjectDomain' | 'evaluationSlot'
+  label: string
+}
+
+export interface StructureMergePreview {
+  source: { id: number; name: string }
+  target: { id: number; name: string }
+  /** Section commune (fusion d'options). */
+  section?: string
+  /** Fusion de sections : options fusionnées avec leur homonyme / déplacées telles quelles. */
+  options?: { merged: { from: string; into: string }[]; moved: string[] }
+  counts: Partial<Record<StructureUsageKind, number>>
+  conflicts: StructureMergeConflict[]
+  canMerge: boolean
+}
+
+export interface StructureTreeSection extends SectionRef {
+  classesCount: number
+  studentsCount: number
+  options: StructureTreeOption[]
+}
+
 export interface ClassDetail extends ClassListItem {
   description?: string
   students?: { id: number; firstName: string; lastName: string; matricule?: string; status: string }[]
+}
+
+// ── Fusion de classes (ADMIN) ─────────────────────────────────────
+// Miroir de ClassMergePlanService (backend) : la source est absorbée par la cible.
+
+export type ClassMergeConflictKind =
+  | 'structure' | 'student' | 'attendanceSheet' | 'subjectCoefficient' | 'classPeriod' | 'fee' | 'deliberation'
+export type ClassMergeWarningKind =
+  | 'capacity' | 'teacher' | 'attendanceRule' | 'parallelEvaluations' | 'deliberatedTerm' | 'inactiveSource'
+
+export const CLASS_MERGE_COUNT_KEYS = [
+  'students', 'enrollments', 'preEnrollments', 'teacherStudents', 'studentApplications',
+  'presences', 'attendanceSheets', 'attendanceScanSessions', 'attendanceReports',
+  'evaluations', 'grades', 'subjectCoefficients', 'classDeliberations', 'assignments', 'quizzes', 'lessonPlans',
+  'classPeriods', 'feeStructures', 'feeRules', 'feeGridRules',
+  'classVisits', 'disciplinaryActions', 'infirmaryVisits', 'gatePasses', 'parentMeetings', 'announcements',
+] as const
+export type ClassMergeCountKey = (typeof CLASS_MERGE_COUNT_KEYS)[number]
+
+export interface ClassMergeSide {
+  id: number
+  name: string
+  academicYear: string | null
+  section: string
+  option: string
+  isActive: boolean
+  isLocked: boolean
+  activeStudents: number
+  maxStudents: number | null
+  teacher: string | null
+}
+
+export interface ClassMergeReunions {
+  attendanceSheets: { date: string; sourceSheetId: number; targetSheetId: number; sourceLines: number }[]
+  subjectCoefficients: { subject: string; academicYear: string; sourceId: number; targetId: number }[]
+  classPeriods: { dayOfWeek: number; startMinute: number; sourceId: number; targetId: number }[]
+  feeStructures: { fee: string; sourceId: number; targetId: number }[]
+  feeRules: { fee: string; sourceId: number; targetId: number }[]
+  feeGridRules: { fee: string; sourceId: number; targetId: number }[]
+}
+
+export interface ClassMergePlan {
+  source: ClassMergeSide
+  target: ClassMergeSide
+  counts: Record<ClassMergeCountKey, number>
+  reunions: ClassMergeReunions
+  conflicts: { kind: ClassMergeConflictKind; label: string }[]
+  warnings: { kind: ClassMergeWarningKind; label: string }[]
+  canMerge: boolean
+  previewHash: string
+}
+
+export interface ClassMergeResult {
+  sourceId: number
+  targetId: number
+  sourceRenamedTo: string
+  moved: Record<string, number>
+  reunited: Record<string, number>
+  repointed: Record<string, number>
+  auditLogId: number
 }
 
 export interface ClassStats {
@@ -1246,10 +1381,12 @@ export interface ManualPaymentPayload {
   sessionId?: number
   feeStructureId?: number
   monthYear?: string
+  /** Ligne de barème (feeStructureId) ou échéance sans barème (obligationId seul). */
   fees?: Array<{
-    feeStructureId: number
+    feeStructureId?: number
     monthYear?: string
     amount: number
+    obligationId?: number
   }>
 }
 
@@ -1437,31 +1574,6 @@ export type StudentFeeCategoryList = {
   maxCumulativeDiscountPercent: number | null
 }
 
-export type StudentFeeCategoryAssignment = {
-  id: number
-  categoryId: number
-  sessionId: number | null
-  source: 'MANUAL' | 'AUTO' | 'LEGACY'
-  reason: string | null
-  createdAt: string
-  category: { id: number; code: string; name: string }
-}
-
-export type ResolvedStudentFeeCategory = {
-  id: number
-  code: string
-  name: string
-  priority: number
-  stackMode: FeeCategoryStackMode
-  source: 'MANUAL' | 'AUTO' | 'LEGACY'
-}
-
-export type StudentFeeCategoriesOverview = {
-  assignments: StudentFeeCategoryAssignment[]
-  /** Catégories réellement appliquées (attribuées + automatiques + héritées) */
-  effective: ResolvedStudentFeeCategory[]
-}
-
 export type FeeCatalogV2 = {
   categories: FeeCatalogV2Category[]
   gridRules: FeeGridRule[]
@@ -1533,7 +1645,8 @@ export type CalculateObligationsResult = {
 }
 
 export type AssignStudentCategoryPayload = {
-  studentCategory: StudentCategory
+  /** Code de catégorie de l'école (Standard, Ancien, Nouveau…). */
+  studentCategory: StudentCategory | string
   customCategoryLabel?: string | null
   academicYearId?: number
   sessionId?: number

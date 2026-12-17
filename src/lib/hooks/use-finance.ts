@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { financeRoleApi } from '@/lib/finance/api/finance.api'
 import { financeQueryKeys } from '@/lib/finance/query-keys'
 import { resolveAcademicSessionId } from '@/lib/finance/collection-analytics.utils'
-import type { CashDesk, CashSession, GuichetDashboard, CollectionAnalyticsSummary, SchoolCashOps } from '@/types/finance'
+import type { CashDesk, CashSession, GuichetDashboard, CollectionAnalyticsSummary, SchoolCashOps, DebtReminderTriggerInput } from '@/types/finance'
 import type { FinanceFraudAlert, FinanceIntegrityScan } from '@/types/admin'
 import type { CashJournalParams } from '@/lib/finance/cash-journal'
 
@@ -468,7 +468,8 @@ export function useHighRisk() {
 export function useTriggerDebtReminders() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: financeRoleApi.triggerDebtReminders,
+    mutationFn: ({ idempotencyKey, ...payload }: DebtReminderTriggerInput & { idempotencyKey?: string }) =>
+      financeRoleApi.triggerDebtReminders(payload, idempotencyKey),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['finance', 'debt-reminders'] })
     },
@@ -553,6 +554,37 @@ export function useMonthlySituationReport(
     queryFn: () => financeRoleApi.getMonthlySituation(params!),
     enabled: !!params?.from && !!params?.to,
     staleTime: 60_000,
+  })
+}
+
+export function useMonthClosures(enabled = true) {
+  return useQuery({
+    queryKey: ['finance', 'month-closures'],
+    queryFn: () => financeRoleApi.listMonthClosures(),
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+export function useMonthClosureReadiness(month: string | null) {
+  return useQuery({
+    queryKey: ['finance', 'month-closure-readiness', month],
+    queryFn: () => financeRoleApi.getMonthClosureReadiness(month!),
+    enabled: !!month,
+    staleTime: 15_000,
+  })
+}
+
+export function useCloseMonth() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (month: string) => financeRoleApi.closeMonth(month),
+    onSettled: () => {
+      // Clôturé ou refusé (422) : la liste, les vérifications et le rapport doivent refléter l'état serveur.
+      void qc.invalidateQueries({ queryKey: ['finance', 'month-closures'] })
+      void qc.invalidateQueries({ queryKey: ['finance', 'month-closure-readiness'] })
+      void qc.invalidateQueries({ queryKey: ['finance', 'monthly-situation'] })
+    },
   })
 }
 

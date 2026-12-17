@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { AlertTriangle, BellRing, Loader2, Save, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, BellRing, Loader2, ReceiptText, Save, ShieldCheck } from 'lucide-react'
 import { useManagerControls, useUpdateManagerControls } from '@/lib/hooks/use-admin'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { useAuth } from '@/providers/auth-provider'
@@ -27,12 +27,25 @@ const amountField = z
     message: 'Montant positif, ou vide',
   })
 
+/** Seuil des dépenses : jamais vide (défaut 50 USD / 100 000 CDF). */
+const requiredAmountField = z
+  .string()
+  .trim()
+  .refine((v) => v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0, {
+    message: 'Montant obligatoire (0 ou plus)',
+  })
+
 const thresholdsSchema = z.object({
   approvalUsd: amountField,
   approvalCdf: amountField,
   alertUsd: amountField,
   alertCdf: amountField,
+  disbursementUsd: requiredAmountField,
+  disbursementCdf: requiredAmountField,
 })
+
+/** Valeurs initiales de la plateforme, affichées tant que l'école n'a rien réglé. */
+const DISBURSEMENT_DEFAULTS = { USD: 50, CDF: 100000 }
 
 type ThresholdsForm = z.infer<typeof thresholdsSchema>
 
@@ -45,6 +58,8 @@ function toForm(c: ManagerControls): ThresholdsForm {
     approvalCdf: toField(c.promoterApprovalThreshold.CDF),
     alertUsd: toField(c.paymentAlertThreshold.USD),
     alertCdf: toField(c.paymentAlertThreshold.CDF),
+    disbursementUsd: String(c.disbursementApprovalThreshold?.USD ?? DISBURSEMENT_DEFAULTS.USD),
+    disbursementCdf: String(c.disbursementApprovalThreshold?.CDF ?? DISBURSEMENT_DEFAULTS.CDF),
   }
 }
 
@@ -72,7 +87,14 @@ export default function AdminThresholdsPage() {
   } = useForm<ThresholdsForm>({
     resolver: zodResolver(thresholdsSchema),
     mode: 'onChange',
-    defaultValues: { approvalUsd: '', approvalCdf: '', alertUsd: '', alertCdf: '' },
+    defaultValues: {
+      approvalUsd: '',
+      approvalCdf: '',
+      alertUsd: '',
+      alertCdf: '',
+      disbursementUsd: String(DISBURSEMENT_DEFAULTS.USD),
+      disbursementCdf: String(DISBURSEMENT_DEFAULTS.CDF),
+    },
   })
 
   // Valeurs du serveur → formulaire (au chargement et après enregistrement).
@@ -80,11 +102,17 @@ export default function AdminThresholdsPage() {
     if (query.data) reset(toForm(query.data))
   }, [query.data, reset])
 
+  const disbursementSupported = query.data?.disbursementApprovalThreshold != null
+
   async function onSubmit(values: ThresholdsForm) {
     try {
       await update.mutateAsync({
         promoterApprovalThreshold: toThreshold(values.approvalUsd, values.approvalCdf),
         paymentAlertThreshold: toThreshold(values.alertUsd, values.alertCdf),
+        // Envoyé seulement si le serveur connaît déjà ce réglage (sinon il refuserait le champ).
+        ...(disbursementSupported
+          ? { disbursementApprovalThreshold: { USD: Number(values.disbursementUsd), CDF: Number(values.disbursementCdf) } }
+          : {}),
       })
       toast.success('Seuils enregistrés', 'La file de vérification applique les nouveaux seuils.')
     } catch (err) {
@@ -172,6 +200,47 @@ export default function AdminThresholdsPage() {
                 </RefundDetailBlock>
               </div>
             </RefundPanel>
+            <div className="xl:col-span-2">
+              <RefundPanel accent="indigo">
+                <RefundPanelHeader
+                  title="Approbation des dépenses"
+                  subtitle="Demandes de décaissement : qui décide selon le montant"
+                  icon={ReceiptText}
+                />
+                <div className="grid gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+                  <div className="grid grid-cols-2 gap-3">
+                    <AmountInput
+                      label="Seuil USD"
+                      placeholder="50"
+                      field={register('disbursementUsd')}
+                      error={errors.disbursementUsd?.message}
+                      disabled={!disbursementSupported}
+                    />
+                    <AmountInput
+                      label="Seuil CDF"
+                      placeholder="100000"
+                      field={register('disbursementCdf')}
+                      error={errors.disbursementCdf?.message}
+                      disabled={!disbursementSupported}
+                    />
+                  </div>
+                  <RefundDetailBlock tone="sky">
+                    <p className="text-slate-700">
+                      Sous ce montant, le manager ou l’admin approuve ; au-dessus, le promoteur. Personne n’approuve sa
+                      propre demande.
+                    </p>
+                    <p className="mt-1 text-slate-700">
+                      Chaque devise a son propre seuil : une demande en francs n’est jamais comparée au seuil en dollars.
+                    </p>
+                    {!disbursementSupported && (
+                      <p className="mt-1 font-medium text-amber-700">
+                        Réglage disponible après la mise à jour du serveur. Valeurs initiales : 50 $ et 100 000 FC.
+                      </p>
+                    )}
+                  </RefundDetailBlock>
+                </div>
+              </RefundPanel>
+            </div>
           </fieldset>
 
           {canEdit ? (
@@ -203,10 +272,14 @@ function AmountInput({
   label,
   field,
   error,
+  placeholder = 'Vide',
+  disabled,
 }: {
   label: string
   field: UseFormRegisterReturn
   error?: string
+  placeholder?: string
+  disabled?: boolean
 }) {
   return (
     <label className="block text-xs font-medium text-slate-600">
@@ -214,10 +287,11 @@ function AmountInput({
       <input
         type="text"
         inputMode="decimal"
-        placeholder="Vide"
+        placeholder={placeholder}
+        readOnly={disabled}
         aria-invalid={error ? true : undefined}
         {...field}
-        className="mt-1 w-full rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-400/50 aria-[invalid=true]:border-rose-300"
+        className="mt-1 w-full rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 text-sm tabular-nums read-only:opacity-60 focus:outline-none focus:ring-2 focus:ring-indigo-400/50 aria-[invalid=true]:border-rose-300"
       />
       {error && <span className="mt-1 block text-[11px] text-rose-600">{error}</span>}
     </label>

@@ -80,6 +80,23 @@ export function currentMonthValue(): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`
 }
 
+/** `count` mois `YYYY-MM`, ordre croissant, le dernier étant `month`. */
+export function trailingMonths(month: string, count: number): string[] {
+  const [y, m] = month.split('-').map(Number)
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 - (count - 1 - i), 1))
+    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`
+  })
+}
+
+const SHORT_MONTH_LABEL = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+
+/** `YYYY-MM` → `nov. 25`. */
+export function formatMonthLabel(month: string): string {
+  const [y, m] = month.split('-').map(Number)
+  return `${SHORT_MONTH_LABEL[m - 1]} ${String(y).slice(-2)}`
+}
+
 export function isCurrentMonth(month: string): boolean {
   return month === currentMonthValue()
 }

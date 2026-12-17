@@ -147,12 +147,12 @@ export function PendingSheetsPanel({ classId, onOpenSheet }: Props) {
 
   return (
     <>
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06)]">
-        <div className="border-b border-zinc-100 bg-gradient-to-r from-emerald-50/40 via-white to-white px-6 py-5">
+      <div className="overflow-hidden rounded-2xl border border-zinc-200/70 bg-white shadow-sm">
+        <div className="border-b border-zinc-100 bg-gradient-to-r from-cyan-50/70 via-white to-white px-5 py-5 sm:px-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-100 text-cyan-700 ring-1 ring-cyan-200/70">
                   <ClipboardList size={18} />
                 </span>
                 <div>
@@ -164,15 +164,15 @@ export function PendingSheetsPanel({ classId, onOpenSheet }: Props) {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5">
+              <div className="inline-flex rounded-xl border border-zinc-200 bg-white p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode('workflow')}
                   className={cn(
                     'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
                     viewMode === 'workflow'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-zinc-600 hover:bg-zinc-50',
+                      ? 'bg-cyan-600 text-white shadow-sm'
+                      : 'text-zinc-600 hover:bg-cyan-50/60',
                   )}
                 >
                   En cours
@@ -183,8 +183,8 @@ export function PendingSheetsPanel({ classId, onOpenSheet }: Props) {
                   className={cn(
                     'inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
                     viewMode === 'archives'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-zinc-600 hover:bg-zinc-50',
+                      ? 'bg-cyan-600 text-white shadow-sm'
+                      : 'text-zinc-600 hover:bg-cyan-50/60',
                   )}
                 >
                   <Archive size={12} />
@@ -252,7 +252,7 @@ export function PendingSheetsPanel({ classId, onOpenSheet }: Props) {
                     value={sessionDate}
                     disabled={!filterByDate}
                     onChange={(e) => setSessionDate(e.target.value)}
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:bg-zinc-50 disabled:text-zinc-400"
+                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/30 disabled:bg-zinc-50 disabled:text-zinc-400"
                   />
                 </div>
                 <button
@@ -306,7 +306,7 @@ export function PendingSheetsPanel({ classId, onOpenSheet }: Props) {
             <div
               className={cn(
                 'mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl',
-                viewMode === 'archives' ? 'bg-emerald-50 text-emerald-500' : 'bg-emerald-50 text-emerald-500',
+                'bg-cyan-50 text-cyan-500 ring-1 ring-cyan-100',
               )}
             >
               {viewMode === 'archives' ? <Archive size={24} /> : <Lock size={24} />}

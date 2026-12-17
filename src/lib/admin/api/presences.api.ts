@@ -17,6 +17,15 @@ import type {
   ActiveScanSession, PresenceSyncBatch, PresenceSyncBatchDetail,
 } from '@/types/admin'
 
+/** Résultat de la validation groupée des alertes du Centre fraude. */
+export type SecurityAlertsBulkResult = {
+  validated: number[]
+  failed: { eventId: number; reason: string }[]
+}
+
+/** Taille max d'un envoi accepté par le backend (BULK_VALIDATE_MAX). */
+export const SECURITY_ALERTS_BULK_MAX = 100
+
 export type AttendanceHistoryItem = {
   id: number
   studentId: number
@@ -161,6 +170,15 @@ export const presencesApi = {
   validateSecurityAlert: (eventId: number) =>
     apiClient.patch(`/admin/presences/security-events/${eventId}/validate`, {})
       .then((r) => r.data),
+
+  /** Validation groupée (≤ 100 alertes par appel) — chaque présence validée envoie le SMS d'arrivée. */
+  validateSecurityAlertsBulk: (eventIds: number[]) =>
+    apiClient
+      .post<{ success: boolean; data: SecurityAlertsBulkResult }>(
+        '/admin/presences/security-events/validate-bulk',
+        { eventIds },
+      )
+      .then((r) => r.data.data),
 
   notifySecurityAlert: (eventId: number, message?: string) =>
     apiClient.post(`/admin/presences/security-events/${eventId}/notify`, { message })

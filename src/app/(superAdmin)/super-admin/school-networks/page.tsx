@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 import { formatMoney } from '@/lib/finance/currency'
+import { balanceStatus, sumByCurrency } from '@/lib/network/clearing-display'
 
 export default function SchoolNetworksPage() {
   const qc = useQueryClient()
@@ -148,8 +149,9 @@ export default function SchoolNetworksPage() {
     )
     const hubs = groups.filter((g) => g.paymentHubId).length
     const ready = groups.filter((g) => g.health.readyForCrossSite).length
-    const cross30 = groups.reduce((n, g) => n + g.crossSiteLast30d.amount, 0)
-    const crossCount = groups.reduce((n, g) => n + g.crossSiteLast30d.count, 0)
+    // Une devise ne s'additionne jamais à une autre : un total par devise.
+    const cross30 = sumByCurrency(groups.map((g) => g.crossSiteLast30d))
+    const crossCount = cross30.reduce((n, t) => n + t.count, 0)
     return { networks: groups.length, sites, students, hubs, ready, cross30, crossCount }
   }, [groups])
 
@@ -177,7 +179,11 @@ export default function SchoolNetworksPage() {
           <StatChip label="Élèves" value={String(totals.students)} />
           <StatChip
             label="Cross 30j"
-            value={formatMoney(totals.cross30)}
+            value={
+              totals.cross30.length > 0
+                ? totals.cross30.map((t) => formatMoney(t.amount, t.currency)).join(' · ')
+                : formatMoney(0)
+            }
             hint={`${totals.crossCount} paiements`}
             tone="amber"
           />
@@ -571,16 +577,25 @@ function OwnerOverviewPanel({
         <>
           <div className="grid gap-3 sm:grid-cols-3">
             <MiniKpi
-              label="Local (hub)"
+              label="Encaissé local (30 j)"
               value={formatMoney(clearing?.localCollected.amount ?? 0, currency)}
               hint={`${clearing?.localCollected.count ?? 0} paiements`}
             />
-            <MiniKpi
-              label="Cross-site"
-              value={formatMoney(clearing?.crossSiteTotal.amount ?? 0, currency)}
-              hint={`${clearing?.crossSiteTotal.count ?? 0} paiements`}
-              tone="amber"
-            />
+            {clearing?.crossSiteTotal.outstanding !== undefined ? (
+              <MiniKpi
+                label="Reste à reverser"
+                value={formatMoney(clearing.crossSiteTotal.outstanding, currency)}
+                hint={`Perçu 30 j : ${formatMoney(clearing.crossSiteTotal.amount, currency)} · ${clearing.crossSiteTotal.count} paiements`}
+                tone="amber"
+              />
+            ) : (
+              <MiniKpi
+                label="Cross-site"
+                value={formatMoney(clearing?.crossSiteTotal.amount ?? 0, currency)}
+                hint={`${clearing?.crossSiteTotal.count ?? 0} paiements`}
+                tone="amber"
+              />
+            )}
             <MiniKpi
               label="Santé"
               value={overview.group.health.readyForCrossSite ? 'Prêt' : 'À compléter'}
@@ -595,23 +610,48 @@ function OwnerOverviewPanel({
           {clearing?.positions.length ? (
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-400 mb-2">
-                Dû aux campus (encaissé au hub)
+                Reste à reverser entre sites (toutes les caisses du réseau)
               </p>
               <ul className="divide-y divide-indigo-100 rounded-xl border border-indigo-100 bg-white overflow-hidden">
-                {clearing.positions.map((p) => (
-                  <li
-                    key={p.enrollmentSchoolId}
-                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm"
-                  >
-                    <span className="font-medium text-slate-800">{p.enrollmentSchoolName}</span>
-                    <span className="tabular-nums text-slate-700">
-                      {formatMoney(p.amountDueToCampus, currency)}
-                      <span className="text-xs text-slate-400 ml-2">
-                        {p.paymentCount} paiement(s)
-                      </span>
-                    </span>
-                  </li>
-                ))}
+                {clearing.positions.map((p) => {
+                  const rowCurrency = p.currency ?? currency
+                  const status =
+                    p.outstanding !== undefined
+                      ? balanceStatus({ balance: p.balance, outstanding: p.outstanding })
+                      : null
+                  return (
+                    <li
+                      key={`${p.fromSchoolId ?? 'hub'}:${p.enrollmentSchoolId}:${rowCurrency}`}
+                      className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm"
+                    >
+                      <div>
+                        <span className="font-medium text-slate-800">
+                          {p.fromSchoolName ? `${p.fromSchoolName} → ` : ''}
+                          {p.enrollmentSchoolName}
+                        </span>
+                        <p className="text-xs text-slate-400">
+                          Perçu 30 j {formatMoney(p.amountDueToCampus, rowCurrency)} ·{' '}
+                          {p.paymentCount} paiement(s)
+                        </p>
+                      </div>
+                      {status === null ? (
+                        <span className="tabular-nums text-slate-700">
+                          {formatMoney(p.amountDueToCampus, rowCurrency)}
+                        </span>
+                      ) : status.kind === 'due' ? (
+                        <span className="tabular-nums font-semibold text-emerald-800">
+                          {formatMoney(status.amount, rowCurrency)}
+                        </span>
+                      ) : status.kind === 'overpaid' ? (
+                        <span className="tabular-nums font-semibold text-amber-700">
+                          Trop reversé {formatMoney(status.amount, rowCurrency)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">À jour</span>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
               <p className="text-xs text-indigo-700/80 mt-2">{clearing.summaryLabel}</p>
             </div>

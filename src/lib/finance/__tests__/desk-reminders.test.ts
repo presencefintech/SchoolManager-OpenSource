@@ -1,10 +1,12 @@
 import { describe, expect, it } from '@jest/globals'
 import {
+  bulkReminderWarning,
   deskReminderShareUrl,
   filterDeskReminderRows,
   formatReminderDay,
   planBulkReminders,
   planSelectedReminders,
+  reminderPressure,
   toggleVisibleSelection,
 } from '../desk-reminders'
 
@@ -66,5 +68,61 @@ describe('relances du guichet', () => {
     const withMissing = planSelectedReminders(visible, new Set([3]), new Map())
     expect(withMissing.reachable).toHaveLength(0)
     expect(withMissing.missingPhone).toHaveLength(1)
+  })
+})
+
+describe('reminderPressure', () => {
+  const now = new Date('2026-11-12T10:00:00Z')
+
+  it('relances reçues et dernière date', () => {
+    expect(reminderPressure({ remindersLast30Days: 2, lastReminderAt: '2026-11-10T08:00:00Z' }, 4, now)).toEqual({
+      label: '2 relances / 30 j · dernière il y a 2 jours',
+      tone: 'calm',
+    })
+    expect(reminderPressure({ remindersLast30Days: 1, lastReminderAt: '2026-11-12T08:00:00Z' }, null, now)?.label).toBe(
+      '1 relance / 30 j · dernière aujourd’hui',
+    )
+    expect(reminderPressure({ remindersLast30Days: 1, lastReminderAt: '2026-11-11T08:00:00Z' }, null, now)?.label).toBe(
+      '1 relance / 30 j · dernière hier',
+    )
+  })
+
+  it('à une relance du plafond : avertissement ; plafond atteint : alerte', () => {
+    expect(reminderPressure({ remindersLast30Days: 3, lastReminderAt: '2026-11-10T08:00:00Z' }, 4, now)?.tone).toBe('warn')
+    expect(
+      reminderPressure({ remindersLast30Days: 4, lastReminderAt: '2026-11-10T08:00:00Z', capReached: true }, 4, now),
+    ).toEqual({ label: 'Plafond atteint · 4 relances / 30 j · dernière il y a 2 jours', tone: 'cap' })
+  })
+
+  it('sans plafond, jamais d’alerte même avec beaucoup de relances', () => {
+    expect(reminderPressure({ remindersLast30Days: 9, lastReminderAt: '2026-11-10T08:00:00Z' }, null, now)?.tone).toBe('calm')
+  })
+
+  it('jamais relancée, ou relancée il y a longtemps', () => {
+    expect(reminderPressure({ remindersLast30Days: 0, lastReminderAt: null }, 4, now)).toEqual({ label: 'Jamais relancée', tone: 'calm' })
+    expect(reminderPressure({ remindersLast30Days: 0, lastReminderAt: '2026-09-01T08:00:00Z' }, 4, now)?.label).toBe(
+      'Aucune relance sur 30 j · dernière il y a 72 jours',
+    )
+  })
+
+  it('backend plus ancien : rien à afficher', () => {
+    expect(reminderPressure({}, 4, now)).toBeNull()
+  })
+})
+
+describe('bulkReminderWarning', () => {
+  it('rien à signaler', () => {
+    expect(bulkReminderWarning([{ capReached: false, promiseActive: null }, {}])).toBeNull()
+  })
+
+  it('familles au plafond et en promesse', () => {
+    const text = bulkReminderWarning([
+      { capReached: true },
+      { capReached: true },
+      { promiseActive: { id: 1, promisedDate: '2026-11-20' } },
+    ])
+    expect(text).toContain('2 familles ont déjà atteint le plafond')
+    expect(text).toContain('1 famille a une promesse de paiement en cours')
+    expect(text).toContain('Envoyer quand même ?')
   })
 })

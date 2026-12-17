@@ -20,6 +20,7 @@ const resetSchema = z
       .regex(/[A-Z]/, 'Au moins une majuscule')
       .regex(/[0-9]/, 'Au moins un chiffre'),
     confirmPassword: z.string().min(8, 'Minimum 8 caractères'),
+    code: z.string().optional(),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {
     message: 'Les mots de passe ne correspondent pas',
@@ -32,6 +33,8 @@ function ResetPasswordContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const token = searchParams.get('token') ?? ''
+  const phone = searchParams.get('phone') ?? ''
+  const bySms = !token && !!phone
 
   const [showPassword, setShowPassword] = useState(false)
   const [serverError, setServerError] = useState('')
@@ -45,11 +48,19 @@ function ResetPasswordContent() {
 
   async function onSubmit(values: ResetForm) {
     setServerError('')
+    if (bySms && !/^\d{6}$/.test((values.code ?? '').trim())) {
+      setServerError('Saisissez le code à 6 chiffres reçu par SMS.')
+      return
+    }
     try {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, newPassword: values.newPassword }),
+        body: JSON.stringify(
+          bySms
+            ? { phone, code: (values.code ?? '').trim(), newPassword: values.newPassword }
+            : { token, newPassword: values.newPassword },
+        ),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -93,7 +104,7 @@ function ResetPasswordContent() {
 
         {/* Card */}
         <div className="rounded-3xl border border-slate-200/90 bg-white/90 backdrop-blur-sm shadow-xl shadow-slate-200/60 ring-1 ring-slate-100 p-10">
-          {!token ? (
+          {!token && !phone ? (
             <div className="text-center py-4">
               <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center mx-auto mb-4">
                 <AlertTriangle size={22} className="text-red-500" />
@@ -129,6 +140,27 @@ function ResetPasswordContent() {
               </div>
 
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+                {bySms && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="code" className="block text-xs font-medium text-zinc-500 uppercase tracking-wide">
+                      Code reçu par SMS
+                    </label>
+                    <input
+                      {...register('code')}
+                      id="code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      autoFocus
+                      placeholder="123456"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 hover:border-zinc-300 bg-white text-sm tracking-widest text-zinc-900 outline-none transition-all focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-400"
+                    />
+                    <p className="text-xs text-zinc-400">
+                      Si un compte existe pour {phone}, un code valable 15 minutes vient d&apos;être envoyé.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <label htmlFor="newPassword" className="block text-xs font-medium text-zinc-500 uppercase tracking-wide">
                     Nouveau mot de passe
@@ -140,7 +172,7 @@ function ResetPasswordContent() {
                       id="newPassword"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
-                      autoFocus
+                      autoFocus={!bySms}
                       placeholder="••••••••"
                       className={cn(
                         'w-full pl-10 pr-11 py-2.5 rounded-xl border bg-white text-sm text-zinc-900 outline-none transition-all',

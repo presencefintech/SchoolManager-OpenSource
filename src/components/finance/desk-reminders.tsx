@@ -2,18 +2,35 @@
 
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, MessageCircle } from 'lucide-react'
+import { BellRing, CalendarClock, Copy, FolderOpen, MessageCircle } from 'lucide-react'
+import { FamilyFileDrawer } from '@/components/finance/promises/family-file-drawer'
+import { WaiverDialog } from '@/components/finance/promises/waiver-dialog'
+import { useAuth } from '@/providers/auth-provider'
+import { isManagerRole } from '@/types/auth'
+import { formatIsoDay } from '@/lib/finance/payment-promises'
+import { cn } from '@/lib/utils'
+import { openExternalUrl } from '@/lib/browser/open-window'
 import { financeRoleApi } from '@/lib/finance/api/finance.api'
+import { capWarningNote, createSendKeyHolder } from '@/lib/finance/reminder-send-key'
 import {
+  bulkReminderWarning,
   deskReminderShareUrl,
   filterDeskReminderRows,
   formatReminderDay,
   planBulkReminders,
   planSelectedReminders,
+  reminderPressure,
   toggleVisibleSelection,
+  type ReminderPressureTone,
   type ReminderChannel,
 } from '@/lib/finance/desk-reminders'
 import type { DeskReminderDispatch, DeskReminderList, DeskReminderRow } from '@/types/finance'
+
+const PRESSURE_CHIP: Record<ReminderPressureTone, string> = {
+  calm: 'bg-zinc-50 text-zinc-600 ring-zinc-200',
+  warn: 'bg-amber-50 text-amber-800 ring-amber-200',
+  cap: 'bg-red-50 text-red-700 ring-red-200',
+}
 
 function emptyHint(list: DeskReminderList | undefined): string | null {
   if (!list) return null
@@ -47,6 +64,11 @@ export function DeskReminders() {
   const [channels, setChannels] = useState<Record<number, ReminderChannel>>({})
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<DeskReminderDispatch | null>(null)
+  const [sendKey] = useState(() => createSendKeyHolder())
+  const [fileStudentId, setFileStudentId] = useState<number | null>(null)
+  const [waiverFor, setWaiverFor] = useState<{ studentId: number; label: string } | undefined>(undefined)
+  const { user } = useAuth()
+  const canWaive = isManagerRole(user?.role)
   const { data, isLoading } = useQuery({
     queryKey: ['finance', 'desk-reminders'],
     queryFn: () => financeRoleApi.listDeskReminders(),
@@ -73,7 +95,7 @@ export function DeskReminders() {
   }
 
   async function relance(studentId: number, url: string) {
-    const popup = window.open(url, '_blank', 'noopener,noreferrer')
+    const popup = openExternalUrl(url)
     if (!popup) {
       setHint('Autorisez l’ouverture de WhatsApp dans le navigateur, ou copiez le message.')
       return
@@ -95,8 +117,15 @@ export function DeskReminders() {
     })
   }
 
+  /** Les familles au plafond ou en promesse ne bloquent pas l'envoi : le caissier confirme en connaissance de cause. */
+  function confirmBulk(targets: DeskReminderRow[]): boolean {
+    const warning = bulkReminderWarning(targets)
+    return warning == null || window.confirm(warning)
+  }
+
   async function relanceAll() {
     if (!data) return
+    if (!confirmBulk(data.rows)) return
     setReport(null)
     if (bulk.mode === 'api') {
       setBusy(true)
@@ -104,7 +133,9 @@ export function DeskReminders() {
         const studentIds = data.rows.flatMap((row) =>
           row.studentIds?.length ? row.studentIds : [row.studentId],
         )
-        const outcome = await financeRoleApi.dispatchDeskReminders(studentIds)
+        // Erreur réseau : la clé est gardée, un nouvel essai ne relance pas les familles déjà servies.
+        const outcome = await financeRoleApi.dispatchDeskReminders(studentIds, sendKey.take())
+        sendKey.settle()
         if (outcome.mode !== 'api') {
           setQueueOpen(true)
           setQueueIndex(0)
@@ -135,6 +166,7 @@ export function DeskReminders() {
 
   function relanceSelection() {
     if (!data) return
+    if (!confirmBulk(rows.filter((row) => selected.has(row.studentId)))) return
     const plan = planSelectedReminders(rows, selected, new Map(Object.entries(channels).map(([id, channel]) => [Number(id), channel])))
     if (plan.reachable.length === 0) {
       setHint(selectedCount === 0 ? 'Cochez au moins un parent.' : 'Aucun numéro utilisable dans la sélection.')
@@ -240,6 +272,7 @@ export function DeskReminders() {
           {report.skippedInvalidPhone > 0 ? ` · ${report.skippedInvalidPhone} numéro invalide` : ''}
           {report.skippedAlreadySent > 0 ? ` · ${report.skippedAlreadySent} déjà relancé` : ''}
           {report.failed > 0 ? ` · ${report.failed} en échec, les autres ont continué` : ''}
+          {capWarningNote(report.capWarnings) ? ` · ${capWarningNote(report.capWarnings)}` : ''}
         </p>
       ) : null}
 
@@ -393,6 +426,7 @@ export function DeskReminders() {
                       {row.className ? `${row.className} · ` : ''}
                       {row.phoneMasked ?? 'Numéro absent'}
                     </p>
+                    <ReminderChips row={row} maxPer30Days={data?.maxPer30Days} />
                     <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-zinc-50 px-2.5 py-2 font-sans text-[11px] leading-relaxed text-zinc-600">{row.message}</pre>
                   </div>
                   </div>
@@ -421,6 +455,14 @@ export function DeskReminders() {
                         <p className="text-[11px] tabular-nums text-zinc-500">{row.balanceCdfLabel}</p>
                       ) : null}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setFileStudentId(row.studentId)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-50"
+                    >
+                      <FolderOpen size={12} />
+                      Dossier
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -466,6 +508,45 @@ export function DeskReminders() {
         </p>
       ) : null}
       {hint ? <p className="px-4 pb-3 text-[11px] text-amber-800">{hint}</p> : null}
+
+      <FamilyFileDrawer
+        studentId={fileStudentId}
+        canWaive={canWaive}
+        suspended={waiverFor !== undefined}
+        onClose={() => setFileStudentId(null)}
+        onGrantWaiver={(family) => setWaiverFor(family)}
+      />
+      <WaiverDialog
+        open={waiverFor !== undefined}
+        family={waiverFor ?? null}
+        onClose={() => setWaiverFor(undefined)}
+        onGranted={(waiver) => {
+          setWaiverFor(undefined)
+          setHint(`Dérogation accordée jusqu’au ${formatIsoDay(waiver.validUntil.slice(0, 10))}.`)
+        }}
+      />
     </section>
+  )
+}
+
+/** Ce que la famille a déjà reçu, et sa promesse en cours : à voir avant d'appuyer sur « Relancer ». */
+function ReminderChips({ row, maxPer30Days }: { row: DeskReminderRow; maxPer30Days: number | null | undefined }) {
+  const pressure = reminderPressure(row, maxPer30Days)
+  if (!pressure && !row.promiseActive) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {pressure ? (
+        <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1', PRESSURE_CHIP[pressure.tone])}>
+          <BellRing size={10} />
+          {pressure.label}
+        </span>
+      ) : null}
+      {row.promiseActive ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-100">
+          <CalendarClock size={10} />
+          Promesse jusqu’au {formatIsoDay(row.promiseActive.promisedDate)}
+        </span>
+      ) : null}
+    </div>
   )
 }

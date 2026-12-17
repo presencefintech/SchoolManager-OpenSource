@@ -7,6 +7,7 @@ import {
   progressStatusLabel,
 } from './deliberation-copy'
 import { cn } from '@/lib/utils'
+import { progressFailureMessage } from './progress-failure'
 
 type Props = {
   open: boolean
@@ -123,10 +124,8 @@ export function DeliberationProgressModal({
           </div>
 
           {failed ? (
-            <p className="text-sm text-rose-800 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2.5">
-              {isZip
-                ? 'La génération de l’archive a échoué. Vérifiez l’activation SuperAdmin et les notes, puis réessayez.'
-                : 'Le traitement n’a pas pu aboutir. Vérifiez que les notes de la classe sont complètes, puis réessayez.'}
+            <p role="alert" className="text-sm text-rose-800 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2.5">
+              {progressFailureMessage(progress, isZip)}
             </p>
           ) : null}
 

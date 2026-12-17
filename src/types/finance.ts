@@ -1,3 +1,4 @@
+import type { AmountByCurrency } from '@/lib/finance/disbursements/types'
 export interface FinancePerformance {
   monthlyRevenue: number
   projectedRevenue: number
@@ -106,6 +107,14 @@ export type DeskReminderRow = {
   message: string
   overdue?: boolean
   lines?: DeskReminderLine[]
+  /** Promesse de paiement active de la famille. */
+  promiseActive?: { id: number; promisedDate: string } | null
+  /** Plafond de relances sur 30 jours atteint (un envoi manuel part quand même et compte). */
+  capReached?: boolean
+  /** Relances reçues par la famille sur 30 jours (même comptage que le plafond). */
+  remindersLast30Days?: number
+  /** Dernière relance comptée (ISO). */
+  lastReminderAt?: string | null
 }
 
 export type DeskReminderList = {
@@ -122,6 +131,8 @@ export type DeskReminderList = {
   deadlineDay?: number | null
   deadlinePassed?: boolean
   digest: string | null
+  /** Plafond de l'école sur 30 jours ; null = sans plafond. */
+  maxPer30Days?: number | null
   messagingReady?: boolean
   smsProviderReady?: boolean
   rows: DeskReminderRow[]
@@ -134,6 +145,8 @@ export type DeskReminderDispatch = {
   failed: number
   skippedInvalidPhone: number
   skippedAlreadySent: number
+  /** Familles relancées alors qu'elles avaient atteint le plafond sur 30 jours. */
+  capWarnings?: number
   error: string | null
 }
 
@@ -446,6 +459,8 @@ export type OpeningFloatSuggestion = {
   lastClose: {
     sessionId: number
     closingCounted: number
+    /** Fond laissé dans le tiroir, repris à l'ouverture suivante (backend récent). */
+    carriedFloat?: number
     variance: number | null
     closedAt: string | null
     openingFloatCdf: number | null
@@ -690,15 +705,16 @@ export interface NetworkContext {
   canCollectCrossSite?: boolean
   sites: NetworkSite[]
   ops?: {
-    collectedToday: { amount: number; count: number }
-    crossSiteToday: { amount: number; count: number }
+    /** byCurrency : $ et FC séparés (serveur #145) ; `amount` mélange les devises (compatibilité). */
+    collectedToday: { amount: number; count: number; byCurrency?: AmountByCurrency }
+    crossSiteToday: { amount: number; count: number; byCurrency?: AmountByCurrency }
     byEnrollmentCampusToday: Array<{
       enrollmentSchoolId: number
       enrollmentSchoolName: string
       amount: number
       count: number
     }>
-    crossSiteMonth: { amount: number; count: number }
+    crossSiteMonth: { amount: number; count: number; byCurrency?: AmountByCurrency }
     canCollectCrossSite: boolean
   }
 }
@@ -714,6 +730,9 @@ export interface NetworkTreasurySite extends NetworkSite {
   paymentCountToday: number
   collectedMonth: number
   paymentCountMonth: number
+  /** Encaissé par devise : à afficher à la place des montants mélangés. */
+  collectedTodayByCurrency?: AmountByCurrency
+  collectedMonthByCurrency?: AmountByCurrency
   cashToday: number
   mobileToday: number
   lastPaymentAt: string | null
@@ -768,6 +787,8 @@ export interface NetworkTreasuryLive {
     paymentCountToday: number
     collectedMonth: number
     paymentCountMonth: number
+    collectedTodayByCurrency?: AmountByCurrency
+    collectedMonthByCurrency?: AmountByCurrency
     cashToday: number
     mobileToday: number
     sitesOpen: number
@@ -921,10 +942,17 @@ export interface NetworkOpsBriefing {
 export interface NetworkClearingPosition {
   enrollmentSchoolId: number
   enrollmentSchoolName: string
+  /** Encaissé au hub pendant la période pour des élèves de ce campus. */
   amountDueToCampus: number
   paymentCount: number
   currency: string
   direction: 'HUB_OWES_CAMPUS'
+  /** Reversé à ce campus jusqu'à la fin de la période (annulations exclues). */
+  settledToDate?: number
+  /** Encaissé cumulé − reversé cumulé ; négatif si trop reversé. */
+  balance?: number
+  /** Reste à reverser à la fin de la période (même calcul que l'écran direction). */
+  outstanding?: number
 }
 
 export interface NetworkClearing {
@@ -936,7 +964,8 @@ export interface NetworkClearing {
   period: { from: string; to: string }
   currency: string
   localCollected: { amount: number; count: number }
-  crossSiteTotal: { amount: number; count: number }
+  /** `outstanding` : reste à reverser (devise principale) à la fin de la période. */
+  crossSiteTotal: { amount: number; count: number; outstanding?: number }
   positions: NetworkClearingPosition[]
   summaryLabel: string
 }
@@ -1009,7 +1038,10 @@ export type FeeBillingPeriod = 'ONE_TIME' | 'MONTHLY' | 'TERM' | 'ANNUAL'
 export type MonthYear = string
 
 export interface FeeScheduleLineDto {
-  feeStructureId: number
+  /** null = échéance sans barème (« Créer un frais ») : se règle via `obligationId`. */
+  feeStructureId: number | null
+  /** Dette réglée par une échéance sans barème ; null pour une ligne de barème. */
+  obligationId?: number | null
   categoryId: number
   categoryCode: string | null
   categoryName: string
@@ -1097,9 +1129,6 @@ export type {
   StudentFeeCategory,
   StudentFeeCategoryInput,
   StudentFeeCategoryList,
-  StudentFeeCategoryAssignment,
-  ResolvedStudentFeeCategory,
-  StudentFeeCategoriesOverview,
 } from '@/types/admin'
 
 export type FeeCatalogV2 = {
@@ -1173,7 +1202,8 @@ export type CalculateObligationsResult = {
 }
 
 export type AssignStudentCategoryPayload = {
-  studentCategory: StudentCategory
+  /** Code de catégorie de l'école (Standard, Ancien, Nouveau…). */
+  studentCategory: StudentCategory | string
   customCategoryLabel?: string | null
   academicYearId?: number
   sessionId?: number
@@ -1322,15 +1352,22 @@ export interface ManagerControls {
    * null = toujours le Promoteur (sens inverse du seuil d'alerte).
    */
   promoterApprovalThreshold: CurrencyThreshold
+  /**
+   * Demandes de décaissement : sous ce montant, Manager / Admin ; au-dessus, Promoteur.
+   * Jamais null (défaut 50 USD / 100 000 CDF). Absent tant que le backend n'est pas déployé.
+   */
+  disbursementApprovalThreshold?: { USD: number; CDF: number }
 }
 
 export interface UpdateManagerControlsPayload {
   paymentAlertThreshold?: CurrencyThreshold
   promoterApprovalThreshold?: CurrencyThreshold
+  disbursementApprovalThreshold?: Partial<{ USD: number; CDF: number }>
 }
 
+/** Ligne de barème (feeStructureId) ou échéance sans barème (obligationId seul). */
 export interface PaymentFeeLinePayload {
-  feeStructureId: number
+  feeStructureId?: number
   monthYear?: MonthYear
   amount: number
   /** Snapshot V2 — settlement OPEN / PARTIAL / PAID */
@@ -1570,6 +1607,12 @@ export interface DebtReminderPolicy {
   lateFeeEnabled: boolean
   lateFeeAnnualRatePercent: number
   debtReminderWhatsAppEnabled: boolean
+  /** Relances automatiques max par famille sur 30 jours ; null = sans plafond. */
+  maxPer30Days?: number | null
+  /** Délai max (jours) d'une promesse déclarée par le parent. */
+  promiseMaxDays?: number
+  /** Promesses non tenues tolérées sur 12 mois avant blocage du libre-service parent. */
+  promiseMaxBroken?: number
 }
 
 export type DebtReminderPolicyUpdate = Partial<{
@@ -1585,7 +1628,49 @@ export type DebtReminderPolicyUpdate = Partial<{
   lateFeeEnabled: boolean
   lateFeeAnnualRatePercent: number
   debtReminderWhatsAppEnabled: boolean
+  maxPer30Days: number | null
+  promiseMaxDays: number
+  promiseMaxBroken: number
 }>
+
+// ── Promesses de paiement (lot B relance) ────────────────────────────────────
+
+export type PaymentPromiseStatus = 'ACTIVE' | 'KEPT' | 'BROKEN' | 'CANCELLED' | 'REPLACED' | 'LAPSED'
+
+/** Ligne de `GET /finance/debt-reminders/promises` (noms joints côté serveur). */
+export interface PaymentPromise {
+  id: number
+  uuid: string
+  status: PaymentPromiseStatus
+  source: 'DESK' | 'PARENT'
+  familyKey: string
+  /** AAAA-MM-JJ, fuseau de l'école. */
+  promisedDate: string
+  /** null = tout le solde couvert à la saisie. */
+  amountUsd: number | null
+  coveredBalanceUsd: number
+  studentIds: number[]
+  createdAt: string
+  closedAt: string | null
+  closeReason: string | null
+  students: { id: number; name: string; className: string | null }[]
+  parent: { name: string; phone: string } | null
+  note: string | null
+}
+
+export interface PaymentPromiseCreateInput {
+  studentId: number
+  promisedDate: string
+  amountUsd?: number | null
+  note?: string | null
+}
+
+export interface PaymentPromiseWaiver {
+  id: number
+  familyKey: string
+  /** ISO 8601 */
+  validUntil: string
+}
 
 export interface DebtReminderTriggerInput {
   dryRun?: boolean
@@ -1609,6 +1694,8 @@ export interface DebtReminderTriggerResult {
   skippedQuietHours: number
   skippedCampaignDay: number
   skippedDisabled: number
+  /** Familles relancées alors qu'elles avaient atteint le plafond sur 30 jours. */
+  capWarnings?: number
   dryRun: boolean
   candidates: DebtReminderCandidate[]
 }
@@ -1876,6 +1963,71 @@ export interface MonthlySituationReport {
       cashEquationOk: boolean | null
     }
   }
+  /** Mois clôturé : rapport figé tel qu'enregistré à la clôture (null = calculé en direct). */
+  closure?: MonthReportClosure | null
+  /** Mois clôturés recouverts par la période demandée (calcul en direct). */
+  containsClosedPeriods?: string[]
+  /** Écritures de la période qui corrigent un mois clôturé ; USD et CDF jamais additionnés. */
+  priorPeriodRegularizations?: {
+    lines: PriorPeriodRegularizationLine[]
+    totals: { USD: number; CDF: number }
+  }
+}
+
+export type MonthClosureOrigin = 'MANUAL' | 'INITIAL_FREEZE'
+
+export interface MonthReportClosure {
+  closed: true
+  origin: MonthClosureOrigin
+  closedAt: string
+  closedById: number
+  /** Absent si le serveur est antérieur à la PR qui ajoute le nom. */
+  closedByName?: string | null
+  snapshotSha256: string
+}
+
+export interface PriorPeriodRegularizationLine {
+  entryId: number
+  effectiveDate: string
+  /** Mois corrigé "AAAA-MM" et son libellé ("octobre 2026"). */
+  regularizesPeriod: string
+  regularizesPeriodLabel: string
+  sourceType: string
+  sourceId: string
+  description: string
+  actorRef: string | null
+  actorName: string | null
+  cashImpactUsd: number
+  cashImpactCdf: number
+}
+
+export type MonthClosureCheckCode =
+  | 'MONTH_NOT_ENDED'
+  | 'PREVIOUS_NOT_CLOSED'
+  | 'OPEN_CASH_SESSIONS'
+  | 'PENDING_REMITTANCES'
+  | 'JOURNAL_FAILURES'
+  | 'BOOK_NOT_BACKFILLED'
+
+export interface MonthClosureCheck {
+  code: MonthClosureCheckCode | string
+  ok: boolean
+  message: string
+}
+
+export interface MonthClosureReadiness {
+  month: string
+  closed: boolean
+  checks: MonthClosureCheck[]
+}
+
+export interface MonthClosureListItem {
+  month: string
+  origin: MonthClosureOrigin
+  closedAt: string
+  closedById: number
+  closedByName?: string | null
+  snapshotSha256: string
 }
 
 export type ClassYearFeeLine = {
@@ -2062,7 +2214,25 @@ export interface CreateFeePayload {
   sectionIds?: number[]
   /** Codes des catégories de profil élève (GET /finance/student-categories). */
   studentCategories?: string[]
+  /** Prix par catégorie (ex. Ancien 40) ; `amount` reste le prix Standard des autres élèves. */
+  categoryPrices?: Array<{ studentCategory: string; amount: number }>
   generateObligations: boolean
+}
+
+/** POST /finance/fees/preview — matrice catégorie × prix, sans écriture. */
+export interface FeePreviewMatrix {
+  lineCount: number
+  lines: Array<{ name: string; amount: number; dueDate: string | null }>
+  rows: Array<{
+    studentCategory: string
+    label: string
+    /** null si les échéances ont des montants différents (tranches). */
+    amountPerLine: number | null
+    yearTotalPerStudent: number
+    students: number
+    expectedTotal: number
+  }>
+  totals: { students: number; expectedTotal: number }
 }
 
 export interface CreateFeeResult {
@@ -2085,6 +2255,79 @@ export interface CreateFeeResult {
   } | null
 }
 
+/**
+ * GET /finance/student-categories/usage — les catégories d'élève sont facultatives :
+ * `enabled: false` (école à tarif unique) → aucun champ ni colonne « Catégorie ».
+ */
+export interface StudentCategoryUsage {
+  enabled: boolean
+  /** Au moins un tarif ou une remise propre à une catégorie autre que Standard. */
+  hasCategoryPricing: boolean
+  /** Classes ayant au moins un élève hors Standard (colonne « Catégorie » des listes de classe). */
+  classIds: number[]
+}
+
+/** GET /finance/fees/class-matrix — récapitulatif des frais par classe. */
+export interface ClassFeeMatrixCategory {
+  id: number
+  code: string
+  name: string
+  isSystem: boolean
+}
+
+export interface ClassFeeMatrixPrice {
+  categoryId: number
+  code: string
+  name: string
+  isStandard: boolean
+  /** false = la catégorie paie le prix Standard. */
+  ownPrice: boolean
+  /** Prix par échéance ; null si les échéances n'ont pas toutes le même montant. */
+  amountPerLine: number | null
+  yearTotal: number
+}
+
+export interface ClassFeeMatrixRow {
+  feeKey: string
+  feeName: string
+  kind: 'UNIQUE' | 'MENSUEL' | 'TRANCHES'
+  lineCount: number
+  scope: { type: 'CLASS' | 'OPTION' | 'SECTION' | 'SCHOOL'; id: number | null; label: string; sectionName: string | null }
+  currency: string
+  firstDueDate: string | null
+  lastDueDate: string | null
+  prices: ClassFeeMatrixPrice[]
+  editable: boolean
+}
+
+export interface ClassFeeMatrix {
+  sessionId: number
+  categories: ClassFeeMatrixCategory[]
+  rows: ClassFeeMatrixRow[]
+}
+
+export interface SetClassFeePricesPayload {
+  academicYearId: number
+  feeKey: string
+  classId: number
+  prices: Array<{ categoryId: number; amount: number | null }>
+}
+
+export interface SetClassFeePricesResult {
+  updatedLines: number
+  recalculatedStudents: number
+  failed: Array<{ studentId: number; error: string }>
+}
+
+/** Corps de POST / PATCH /finance/student-categories (aliases remplace la liste entière). */
+export interface StudentProfileCategoryInput {
+  name?: string
+  description?: string | null
+  /** Chaîne vide ou null = aucune abréviation. */
+  abbreviation?: string | null
+  aliases?: string[]
+}
+
 /** Catégorie de profil élève (GET /finance/student-categories) — référencée par la grille V2. */
 export interface StudentProfileCategoryItem {
   id: number
@@ -2092,7 +2335,77 @@ export interface StudentProfileCategoryItem {
   name: string
   description?: string | null
   isSystem: boolean
+  /** Abréviation de l'école (« A.E.E ») reconnue à l'import (backend #119). */
+  abbreviation?: string | null
+  /** Autres écritures reconnues à l'import (au plus 20). */
+  aliases?: string[]
   studentCount: number
+  /** Élèves dont la catégorie est provisoire (import) — backend #119. */
+  needsReviewCount?: number
   gridRuleCount: number
   discountPolicyCount: number
+}
+
+// ── Dossier famille (GET /finance/debt-reminders/family-file) ────────────────
+
+export type FamilyKind = 'PARENT' | 'PHONE' | 'STUDENT'
+export type PromiseWaiverState = 'VALID' | 'USED' | 'EXPIRED'
+
+export interface FamilyFile {
+  familyKey: string
+  kind: FamilyKind
+  /** AAAA-MM-JJ, fuseau de l'école. */
+  todayIso: string
+  contact: { name: string; phone: string | null; isParentAccount: boolean } | null
+  children: {
+    id: number
+    name: string
+    className: string | null
+    openUsd: number
+    underMoratorium: boolean
+    fees: { label: string; amountUsd: number; dueDate: string; daysLate: number }[]
+  }[]
+  promises: {
+    id: number
+    status: PaymentPromiseStatus
+    source: 'DESK' | 'PARENT'
+    promisedDate: string
+    amountUsd: number | null
+    coveredBalanceUsd: number
+    studentIds: number[]
+    createdAt: string
+    closedAt: string | null
+    closeReason: string | null
+    note: string | null
+    createdBy: string | null
+  }[]
+  waivers: {
+    id: number
+    reason: string
+    grantedBy: string | null
+    createdAt: string
+    validUntil: string
+    usedAt: string | null
+    usedByPromiseId: number | null
+    state: PromiseWaiverState
+  }[]
+  payments: { id: number; studentId: number; amount: number; currency: string; method: string; paidAt: string }[]
+  reminders: { id: number; kind: string; status: string; createdAt: string; sentAt: string | null }[]
+  summary: {
+    openUsd: number
+    kept: number
+    broken: number
+    cancelled: number
+    brokenLast12Months: number
+    maxBroken: number
+    parentCanPromise: boolean
+    blockReason: 'NO_PARENT_ACCOUNT' | 'TOO_MANY_BROKEN' | null
+    validWaiver: { id: number; validUntil: string } | null
+    lastPaymentAt: string | null
+    daysSinceLastPayment: number | null
+    remindersLast30Days: number
+    maxPer30Days: number | null
+    activePromiseId: number | null
+    promisesEnabled: boolean
+  }
 }

@@ -111,3 +111,23 @@ describe('MANAGER (Gérant) — union FINANCE + IT + DIRECTOR, jamais ADMIN', ()
     expect(canSeeFinanceAmounts('IT')).toBe(false)
   })
 })
+
+describe('Situation mensuelle — lue et clôturée par la direction', () => {
+  const page = '/finances/rapports/situation-mensuelle'
+
+  it.each(['ADMIN', 'DIRECTOR', 'PROMOTER', 'SUPER_ADMIN_NETWORK', 'FINANCE', 'MANAGER'] as const)(
+    '%s ouvre la situation mensuelle',
+    (role) => {
+      expect(pathAllowedForRole(role, page)).toBe(true)
+    },
+  )
+
+  it.each(['DIRECTOR', 'PROMOTER'] as const)('%s n’obtient pas pour autant le reste de l’espace Finance', (role) => {
+    expect(pathAllowedForRole(role, '/finances/caisse')).toBe(false)
+    expect(pathAllowedForRole(role, '/finances/rapports')).toBe(false)
+  })
+
+  it.each(['IT', 'TEACHER', 'PARENT'] as const)('%s ne l’ouvre pas', (role) => {
+    expect(pathAllowedForRole(role, page)).toBe(false)
+  })
+})

@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { useQueryClient } from '@tanstack/react-query'
 import { motion, type Variants } from 'framer-motion'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Users, TrendingUp, DollarSign, BookOpen, ToggleLeft, Download, UserPlus, ArrowRightLeft, Pencil, AlertTriangle, Wallet, Trash2, FileArchive, Loader2 } from 'lucide-react'
+import { ArrowLeft, Users, TrendingUp, DollarSign, BookOpen, ToggleLeft, Download, UserPlus, ArrowRightLeft, Pencil, AlertTriangle, Wallet, Trash2, FileArchive, Loader2, Merge } from 'lucide-react'
 import { triggerBlobDownload } from '@/lib/download-blob'
 
 const fadeUp = {
@@ -24,6 +26,14 @@ import type { ClassDetail } from '@/types/admin'
 import { formatMoney } from '@/lib/finance/currency'
 import { useAuth } from '@/providers/auth-provider'
 import { isItDesk } from '@/types/auth'
+import { canMergeClasses } from '@/lib/academic/class-merge.util'
+import { enrollmentContextFromClass } from '@/lib/enrollments/quick-enrollment'
+
+// Formulaire d'inscription (~1 200 lignes) chargé seulement au clic.
+const EnrollmentCreateModal = dynamic(
+  () => import('@/components/admin/enrollments/enrollment-create-modal').then((m) => m.EnrollmentCreateModal),
+  { ssr: false },
+)
 
 function AssignModal({ classId, onClose }: { classId: number; onClose: () => void }) {
   const { mutateAsync, isPending } = useAssignStudents()
@@ -224,8 +234,11 @@ export default function ClassDetailPage() {
   const [showAssign, setShowAssign] = useState(false)
   const [showTransfer, setShowTransfer] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
+  const [showEnroll, setShowEnroll] = useState(false)
+  const queryClient = useQueryClient()
 
   const { data: cls, isLoading } = useClassDetail(classId)
+  const enrollContext = useMemo(() => enrollmentContextFromClass(cls), [cls])
   const { data: stats } = useClassStats(classId, !deskOnly)
   const { data: audit = [] } = useClassAudit(classId, !deskOnly)
   const { data: students = [] } = useEnrollmentsByClass(classId)
@@ -324,6 +337,16 @@ export default function ClassDetailPage() {
             {cls.description && <p className="text-sm text-zinc-500 mt-1">{cls.description}</p>}
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
+            {cls.isActive && enrollContext && (
+            <button
+              onClick={() => setShowEnroll(true)}
+              title="Formulaire déjà rempli avec la section, l’option, l’année et cette classe"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-xs text-white font-medium hover:bg-emerald-700 transition-colors"
+            >
+              <UserPlus size={12} />
+              Inscrire des élèves
+            </button>
+            )}
             {!deskOnly && (
             <button onClick={() => setShowEdit(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 text-xs text-zinc-600 hover:bg-zinc-50 transition-colors">
               <Pencil size={12} />
@@ -370,6 +393,16 @@ export default function ClassDetailPage() {
               <ToggleLeft size={12} />
               {cls.isActive ? 'Désactiver' : 'Activer'}
             </button>
+            )}
+            {canMergeClasses(user?.role) && (
+            <Link
+              href={`/admin/classes/${classId}/fusion`}
+              title="Classe saisie deux fois : fusionner son historique dans une autre classe"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-violet-200 text-xs text-violet-700 hover:bg-violet-50 transition-colors"
+            >
+              <Merge size={12} />
+              Fusionner
+            </Link>
             )}
             {!deskOnly && (
             <button
@@ -534,6 +567,14 @@ export default function ClassDetailPage() {
       {showAssign && <AssignModal classId={classId} onClose={() => setShowAssign(false)} />}
       {showTransfer && <TransferModal classId={classId} onClose={() => setShowTransfer(false)} />}
       {showEdit && cls && <EditModal cls={cls} onClose={() => setShowEdit(false)} />}
+      {showEnroll && enrollContext && (
+        <EnrollmentCreateModal
+          open={showEnroll}
+          initialContext={enrollContext}
+          onSuccess={() => queryClient.invalidateQueries({ queryKey: ['admin', 'classes', classId] })}
+          onClose={() => setShowEnroll(false)}
+        />
+      )}
       <ConfirmDialog
         open={confirmDelete}
         title="Supprimer cette classe ?"

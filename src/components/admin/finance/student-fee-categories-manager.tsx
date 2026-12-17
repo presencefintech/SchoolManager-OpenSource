@@ -11,6 +11,7 @@ import {
 } from '@/lib/hooks/use-admin'
 import type { FeeAutoRule, FeeCategoryStackMode, StudentFeeCategory } from '@/types/admin'
 import { cn } from '@/lib/utils'
+import { FINANCE_CARD, FinanceSectionHeader, FinanceTableSkeleton } from './finance-ui'
 
 type AutoKind = 'NONE' | FeeAutoRule['kind']
 
@@ -175,24 +176,31 @@ export function StudentFeeCategoriesManager() {
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
-      <div className="px-4 py-4 sm:px-5 border-b border-zinc-100">
-        <div className="flex items-center gap-2">
-          <Tags size={14} className="text-emerald-600 shrink-0" />
-          <h3 className="text-sm font-semibold text-zinc-900">Catégories d&apos;élèves &amp; tarification</h3>
-        </div>
-        <p className="text-xs text-zinc-500 mt-0.5">
-          Créez les catégories de votre école (nouveaux, anciens, enfants d&apos;enseignants, orphelins…). Un élève peut en
-          avoir plusieurs : la plus prioritaire fixe le prix, les remises se cumulent selon vos règles.
-        </p>
-      </div>
+    <div className={cn(FINANCE_CARD, 'overflow-hidden')}>
+      <FinanceSectionHeader
+        icon={Tags}
+        tone="amber"
+        title={
+          <>
+            Catégories cumulables &amp; remises
+            <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 align-middle text-[10px] font-semibold uppercase tracking-wide text-amber-700 ring-1 ring-amber-100">
+              Avancé
+            </span>
+          </>
+        }
+        subtitle={
+          <>
+            Catégories complémentaires (fratrie, enfant d&apos;enseignant, orphelin…), détectables automatiquement.
+            Un élève peut en avoir plusieurs : la plus prioritaire fixe le prix, les remises se cumulent selon vos
+            règles. Pour un simple prix Ancien / Nouveau, utilisez le bloc ci-dessus.
+          </>
+        }
+      />
 
       {isLoading ? (
-        <div className="p-8 flex justify-center text-zinc-400">
-          <Loader2 size={20} className="animate-spin" />
-        </div>
+        <FinanceTableSkeleton rows={3} />
       ) : (
-        <div className="p-4 sm:p-5 space-y-5">
+        <div className="p-5 space-y-5">
           <ul className="space-y-2">
             {categories.map((c) => {
               const editing = editingId === c.id
@@ -201,7 +209,7 @@ export function StudentFeeCategoriesManager() {
                   key={c.id}
                   className={cn(
                     'rounded-xl border p-3',
-                    c.isActive ? 'border-zinc-100 bg-zinc-50/50' : 'border-zinc-100 bg-zinc-50 opacity-60',
+                    c.isActive ? 'border-zinc-200/70 bg-white hover:border-zinc-300' : 'border-zinc-100 bg-zinc-50 opacity-60',
                   )}
                 >
                   {editing ? (
@@ -231,7 +239,7 @@ export function StudentFeeCategoriesManager() {
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-zinc-900 break-words">
                           {c.name}
-                          {!c.isActive && <span className="ml-2 text-[10px] text-zinc-500">(désactivée)</span>}
+                          {!c.isActive && <span className="ml-2 rounded-full bg-zinc-200/70 px-2 py-0.5 text-[10px] font-medium text-zinc-600">désactivée</span>}
                         </p>
                         <p className="text-[11px] text-zinc-500">
                           Priorité {c.priority} · {c.stackMode === 'EXCLUSIVE' ? 'Exclusive' : 'Cumulable'} ·{' '}
@@ -276,8 +284,8 @@ export function StudentFeeCategoriesManager() {
             })}
           </ul>
 
-          <div className="rounded-xl border border-dashed border-zinc-200 p-3 space-y-2">
-            <p className="text-xs font-medium text-zinc-700">Nouvelle catégorie</p>
+          <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/30 p-4 space-y-3">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800"><Plus size={13} /> Nouvelle catégorie</p>
             <DraftFields draft={newDraft} onChange={(p) => setNewDraft((d) => ({ ...d, ...p }))} />
             <button
               type="button"
@@ -290,7 +298,7 @@ export function StudentFeeCategoriesManager() {
             </button>
           </div>
 
-          <div className="rounded-xl border border-zinc-100 bg-zinc-50/50 p-3">
+          <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/60 p-4">
             <label className="text-xs font-medium text-zinc-700">
               Plafond de cumul des remises (% du prix de base)
               <div className="mt-1 flex flex-wrap items-center gap-2">

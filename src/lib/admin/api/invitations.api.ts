@@ -75,7 +75,8 @@ export const invitationsApi = {
   revokeStaffInvitation: (payload: RevokeStaffInvitationPayload) =>
     apiClient.delete('/admin/invitations/staff/revoke', { data: payload }).then(r => r.data),
 
-  resendStaffInvitation: (targetUserId: number) =>
+  /** `contact` : correction facultative de l'e-mail ou du téléphone avant le renvoi. */
+  resendStaffInvitation: (targetUserId: number, contact?: { email?: string; phone?: string }) =>
     apiClient
       .post<{
         success: boolean
@@ -83,9 +84,10 @@ export const invitationsApi = {
         emailSent?: boolean
         smsSent?: boolean
         emailError?: string
+        smsError?: string
         whatsappDeepLink?: string | null
         whatsappReady?: boolean
         whatsappError?: string
-      }>('/admin/invitations/staff/resend', { targetUserId })
+      }>('/admin/invitations/staff/resend', { targetUserId, ...contact })
       .then((r) => r.data),
 }

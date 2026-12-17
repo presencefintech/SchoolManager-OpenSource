@@ -17,6 +17,7 @@ import { useToast } from '@/providers/toast-provider'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { formatStudentFullName } from '@/lib/utils/student-name.util'
 import { cn } from '@/lib/utils'
+import { POPUP_BLOCKED_MESSAGE, openBlankWindow } from '@/lib/browser/open-window'
 
 const STATUS_LABEL: Record<string, string> = {
   ISSUED: 'Actif',
@@ -31,12 +32,16 @@ function todayIsoDate() {
 
 function GatePassTicket({ pass }: { pass: GatePassRecord }) {
   const printRef = useRef<HTMLDivElement>(null)
+  const toast = useToast()
 
   const onPrint = () => {
     const node = printRef.current
     if (!node) return
-    const win = window.open('', '_blank', 'noopener,noreferrer,width=480,height=720')
-    if (!win) return
+    const win = openBlankWindow('width=480,height=720')
+    if (!win) {
+      toast.error(POPUP_BLOCKED_MESSAGE)
+      return
+    }
     win.document.write(`<!doctype html><html><head><title>${pass.passCode}</title>
       <style>
         body { font-family: system-ui, sans-serif; padding: 24px; color: #0f172a; }

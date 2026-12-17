@@ -49,6 +49,7 @@ export type {
   StudentDuplicateMatch,
   StudentFieldChange,
   StudentRowIssue,
+  StudentUploadOptions,
 } from './import.api'
 export { adminBillingApi } from './billing.api'
 export { presenceDiagnosticsApi } from './presence-diagnostics.api'
@@ -69,3 +70,4 @@ export type {
 } from './audit.api'
 export { staffAttendanceApi, staffAttendanceKeys } from './staff-attendance.api'
 export type { ReportPdfResult } from './staff-attendance.api'
+export { schoolCalendarApi } from './school-calendar.api'

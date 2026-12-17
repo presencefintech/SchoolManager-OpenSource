@@ -1,8 +1,9 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { directPhotoUrl } from '@/lib/student-card/asset-url'
 import { formatStudentFullName, formatStudentInitials } from '@/lib/utils/student-name.util'
 import { statusBadgeClass } from '@/components/super-admin/students/student-utils'
 import { studentStatusLabel } from '@/lib/i18n/display-labels'
@@ -13,6 +14,33 @@ export interface StudentListRowProps {
   selected: boolean
   onSelect: (id: number) => void
   onHover?: (id: number) => void
+}
+
+/** Photo de l'élève ; initiales si absente ou illisible (jamais d'icône d'image cassée). */
+function StudentAvatar({ photoUrl, initials }: { photoUrl?: string | null; initials: string }) {
+  const src = photoUrl?.trim() ? directPhotoUrl(photoUrl.trim()) : null
+  // Mémorise l'adresse en échec : une nouvelle photo (autre adresse) est de nouveau tentée
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const showPhoto = src !== null && src !== failedSrc
+
+  return (
+    <div className="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+      {showPhoto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedSrc(src)}
+          className="w-full h-full object-cover object-top"
+        />
+      ) : (
+        <span className="text-xs font-semibold text-indigo-700">{initials}</span>
+      )}
+    </div>
+  )
 }
 
 export const StudentListRow = memo(function StudentListRow({
@@ -33,11 +61,7 @@ export const StudentListRow = memo(function StudentListRow({
           : 'hover:bg-zinc-50',
       )}
     >
-      <div className="w-9 h-9 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
-        <span className="text-xs font-semibold text-indigo-700">
-          {formatStudentInitials(student)}
-        </span>
-      </div>
+      <StudentAvatar photoUrl={student.photoUrl} initials={formatStudentInitials(student)} />
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-zinc-800 truncate">
           {formatStudentFullName(student)}

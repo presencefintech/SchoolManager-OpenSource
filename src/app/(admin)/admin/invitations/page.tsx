@@ -11,6 +11,7 @@ import { getApiErrorMessage } from '@/lib/api/client'
 import { PhoneInput } from '@/components/ui/phone-input'
 import { formatPhoneToE164, isValidInternationalPhone } from '@/lib/phone/validation'
 import { StaffInvitationRowActions } from '@/components/invitations/staff-invitation-row-actions'
+import { ResendInvitationDialog } from '@/components/invitations/resend-invitation-dialog'
 import { WhatsAppInviteAssist } from '@/components/super-admin/whatsapp-invite-assist'
 import { staffApi } from '@/lib/admin/api/staff.api'
 import { useAuth } from '@/providers/auth-provider'
@@ -174,6 +175,7 @@ function StaffInvitationsTab() {
     link: string | null
     error?: string | null
   } | null>(null)
+  const [resendTarget, setResendTarget] = useState<StaffInvitation | null>(null)
 
   const invitations = data?.staffInvitations ?? []
 
@@ -370,20 +372,10 @@ function StaffInvitationsTab() {
                       revokePending={revokeInvitation.isPending}
                       suspendPending={suspendStaff.isPending}
                       reactivatePending={activateStaff.isPending}
-                      onResend={() =>
-                        resendInvitation.mutate(inv.userId!, {
-                          onSuccess: (res) => {
-                            setWhatsappAssist({
-                              link: res?.whatsappDeepLink ?? null,
-                              error: res?.whatsappDeepLink
-                                ? null
-                                : res?.whatsappError ??
-                                  'Lien WhatsApp non généré — code dans l’email',
-                            })
-                            refetch()
-                          },
-                        })
-                      }
+                      onResend={() => {
+                        resendInvitation.reset()
+                        setResendTarget(inv)
+                      }}
                       onDelete={() => handleRevoke(inv)}
                       onSuspend={() => handleSuspend(inv)}
                       onReactivate={() => handleActivate(inv)}
@@ -396,6 +388,34 @@ function StaffInvitationsTab() {
           </div>
         )}
       </div>
+      <ResendInvitationDialog
+        invitation={
+          resendTarget
+            ? { email: resendTarget.email, name: `${resendTarget.firstName} ${resendTarget.lastName}` }
+            : null
+        }
+        loading={resendInvitation.isPending}
+        error={resendInvitation.isError ? getApiErrorMessage(resendInvitation.error) : null}
+        onCancel={() => setResendTarget(null)}
+        onConfirm={(contact) => {
+          if (!resendTarget?.userId) return
+          resendInvitation.mutate(
+            { targetUserId: resendTarget.userId, contact },
+            {
+              onSuccess: (res) => {
+                setResendTarget(null)
+                setWhatsappAssist({
+                  link: res?.whatsappDeepLink ?? null,
+                  error: res?.whatsappDeepLink
+                    ? null
+                    : res?.whatsappError ?? 'Lien WhatsApp non généré — code dans l’email',
+                })
+                refetch()
+              },
+            },
+          )
+        }}
+      />
     </div>
   )
 }

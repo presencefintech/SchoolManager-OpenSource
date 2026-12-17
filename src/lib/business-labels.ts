@@ -62,3 +62,45 @@ export function labelMoratoriumType(type: string) {
   }
   return map[type] ?? type
 }
+
+/** Motifs d'alerte présence (codes serveur) → libellés lisibles par l'école. */
+const FRAUD_REASON_LABELS: Record<string, string> = {
+  GPS_DATA_MISSING: 'Position GPS absente',
+  GPS_SPOOFING_SUSPECTED: 'Position GPS suspecte',
+  POOR_GPS_ACCURACY: 'GPS imprécis',
+  GPS_LOW_ACCURACY: 'GPS imprécis',
+  GPS_SESSION_RADIUS: 'Hors du lieu de la séance',
+  GPS_SCHOOL_RADIUS: 'Hors de l’école',
+  VPN_PROXY_DETECTED: 'VPN détecté',
+  BURST_SCAN_DETECTION: 'Scans trop rapprochés',
+  IMPOSSIBLE_TRAVEL_VELOCITY: 'Déplacement impossible',
+  LIVENESS_FAILURE: 'Visage non vérifié',
+  POLICY_VIOLATION: 'Règle de l’école non respectée',
+  CLOCK_SKEW: 'Heure du téléphone décalée',
+  SCAN_BEFORE_SESSION: 'Scan avant l’horaire',
+  SCAN_AFTER_SESSION: 'Scan après l’horaire',
+  FRAUD_DETECTED: 'Anomalie détectée',
+}
+
+export function labelFraudReason(raw: string): string | null {
+  const code = raw.trim()
+  if (!code) return null
+  const outOfRange = /^OUT_OF_RANGE_(\d+)M$/i.exec(code)
+  if (outOfRange) return `Hors de l’école (${outOfRange[1]} m)`
+  const known = FRAUD_REASON_LABELS[code.toUpperCase()]
+  if (known) return known
+  // Code technique inconnu : jamais affiché brut.
+  if (/^[A-Z0-9_]+$/.test(code)) return 'Anomalie à vérifier'
+  return code
+}
+
+/** Liste (tableau ou texte « A,B ») → libellés uniques, dans l'ordre. */
+export function labelFraudReasons(input: string | string[] | null | undefined): string[] {
+  const parts = Array.isArray(input) ? input : (input ?? '').split(',')
+  const labels: string[] = []
+  for (const part of parts) {
+    const label = typeof part === 'string' ? labelFraudReason(part) : null
+    if (label && !labels.includes(label)) labels.push(label)
+  }
+  return labels
+}

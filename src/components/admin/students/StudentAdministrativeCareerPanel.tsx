@@ -3,7 +3,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Briefcase,
+  CheckCircle2,
   FileBadge,
   Loader2,
   Printer,
@@ -18,7 +20,11 @@ import {
 } from '@/lib/admin/api/student-orientation.api'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { triggerBlobDownload } from '@/lib/download-blob'
+import { POPUP_BLOCKED_MESSAGE, openBlankWindow } from '@/lib/browser/open-window'
 import { cn } from '@/lib/utils'
+import {
+  PROFILE_BTN_ICON, PROFILE_BTN_SECONDARY, ProfileCard, ProfileEmpty, ProfileIcon, ProfileNotice, ProfilePill,
+} from './profile-ui'
 import { useToast } from '@/providers/toast-provider'
 import { useAuth } from '@/providers/auth-provider'
 import { hasWebRole, type UserRole } from '@/types/auth'
@@ -211,10 +217,8 @@ function buildLeavingCertificateHtml(
 }
 
 function openPrintWindow(html: string): void {
-  const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=1000')
-  if (!win) {
-    throw new Error('Fenêtre d’impression bloquée par le navigateur.')
-  }
+  const win = openBlankWindow('width=900,height=1000')
+  if (!win) throw new Error(POPUP_BLOCKED_MESSAGE)
   win.document.open()
   win.document.write(html)
   win.document.close()
@@ -325,39 +329,37 @@ export function StudentAdministrativeCareerPanel({
   }
 
   return (
-    <div
+    <ProfileCard
       id="administrative-career"
-      className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5 space-y-5"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-zinc-800 flex items-center gap-2">
-            <Briefcase size={14} className="text-indigo-600" />
-            Administratif &amp; carrière
-          </h2>
-          <p className="text-xs text-zinc-500 mt-1">
-            Fiche d&apos;orientation, profil carrière et certificat de fréquentation
-            {studentName ? ` — ${studentName}` : ''}.
-          </p>
-        </div>
+      icon={Briefcase}
+      tone="indigo"
+      title="Orientation & parcours"
+      subtitle={`Fiche d’orientation, profil carrière et certificat de fréquentation${studentName ? ` — ${studentName}` : ''}`}
+      bodyClassName="space-y-6"
+      action={
         <button
           type="button"
           onClick={() => void careerQuery.refetch()}
-          className="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-50"
+          className={PROFILE_BTN_ICON}
           title="Actualiser"
+          aria-label="Actualiser"
         >
-          <RefreshCw size={13} className={careerQuery.isFetching ? 'animate-spin' : ''} />
+          <RefreshCw size={14} className={careerQuery.isFetching ? 'animate-spin' : ''} />
         </button>
-      </div>
+      }
+    >
 
       {careerQuery.isLoading ? (
-        <p className="text-sm text-zinc-400 flex items-center gap-2">
-          <Loader2 size={14} className="animate-spin" /> Chargement du profil…
-        </p>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-zinc-100" />)}
+          </div>
+          <div className="h-28 animate-pulse rounded-xl bg-zinc-100" />
+        </div>
       ) : careerQuery.isError ? (
-        <p className="text-sm text-rose-600">
+        <ProfileNotice tone="red">
           {getApiErrorMessage(careerQuery.error) || 'Profil carrière indisponible.'}
-        </p>
+        </ProfileNotice>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -377,8 +379,8 @@ export function StudentAdministrativeCareerPanel({
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-zinc-100 bg-zinc-50/70 px-3 py-2.5">
-              <p className="text-[11px] uppercase tracking-wide text-zinc-400 mb-1">Filière</p>
+            <div className="rounded-xl bg-zinc-50/70 px-4 py-3 ring-1 ring-zinc-200/70">
+              <p className={SUBTITLE}>Filière</p>
               <p className="text-sm font-medium text-zinc-800">{labelPathway(suggestedPathway)}</p>
               {orientationView?.postSecondaryPathway || orientationView?.postSecondaryPathwayCode ? (
                 <p className="text-xs text-zinc-500 mt-1">
@@ -398,23 +400,22 @@ export function StudentAdministrativeCareerPanel({
                 </p>
               ) : null}
             </div>
-            <div className="rounded-lg border border-zinc-100 bg-zinc-50/70 px-3 py-2.5">
-              <p className="text-[11px] uppercase tracking-wide text-zinc-400 mb-1">Discipline</p>
-              <p className="text-sm text-zinc-800">
-                Conduite{' '}
-                <span className="font-semibold">
-                  {discipline?.averageConductNote != null
-                    ? `${discipline.averageConductNote}/20`
-                    : '—'}
-                </span>
-                {' · '}
-                Application{' '}
-                <span className="font-semibold">
-                  {discipline?.averageApplicationNote != null
-                    ? `${discipline.averageApplicationNote}/20`
-                    : '—'}
-                </span>
-              </p>
+            <div className="rounded-xl bg-zinc-50/70 px-4 py-3 ring-1 ring-zinc-200/70">
+              <p className={SUBTITLE}>Discipline</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-[11px] text-zinc-500">Conduite</p>
+                  <p className="text-base font-bold tabular-nums text-zinc-900">
+                    {discipline?.averageConductNote != null ? `${discipline.averageConductNote}/20` : '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-zinc-500">Application</p>
+                  <p className="text-base font-bold tabular-nums text-zinc-900">
+                    {discipline?.averageApplicationNote != null ? `${discipline.averageApplicationNote}/20` : '—'}
+                  </p>
+                </div>
+              </div>
               <p className="text-xs text-zinc-500 mt-1">
                 Absences : {discipline?.totalAbsences ?? 0}
                 {discipline?.unjustifiedAbsences
@@ -436,14 +437,12 @@ export function StudentAdministrativeCareerPanel({
           </div>
 
           {rationale.length > 0 && (
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-zinc-400 mb-1.5">
-                Recommandations
-              </p>
-              <ul className="space-y-1">
+            <div className="rounded-xl bg-indigo-50/50 px-4 py-3 ring-1 ring-indigo-100">
+              <p className={cn(SUBTITLE, 'text-indigo-700/80')}>Recommandations</p>
+              <ul className="space-y-1.5">
                 {rationale.map((line, i) => (
-                  <li key={`${i}-${line.slice(0, 24)}`} className="text-sm text-zinc-700 flex gap-2">
-                    <span className="text-indigo-400 mt-1.5 shrink-0">•</span>
+                  <li key={`${i}-${line.slice(0, 24)}`} className="flex gap-2 text-sm text-indigo-950">
+                    <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-indigo-500" />
                     <span>{line}</span>
                   </li>
                 ))}
@@ -453,12 +452,10 @@ export function StudentAdministrativeCareerPanel({
 
           {(orientationView?.clusterScores?.length ?? 0) > 0 && (
             <div>
-              <p className="text-[11px] uppercase tracking-wide text-zinc-400 mb-1.5">
-                Scores par filière
-              </p>
-              <div className="overflow-x-auto rounded-lg border border-zinc-100">
+              <p className={SUBTITLE}>Scores par filière</p>
+              <div className="overflow-x-auto rounded-xl border border-zinc-200/70">
                 <table className="w-full text-xs">
-                  <thead className="bg-zinc-50 text-zinc-500 uppercase tracking-wide">
+                  <thead className="bg-zinc-50/80 text-[11px] text-zinc-500 uppercase tracking-wide">
                     <tr>
                       <th className="text-left px-3 py-2 font-medium">Option</th>
                       <th className="text-right px-3 py-2 font-medium">Score</th>
@@ -469,9 +466,14 @@ export function StudentAdministrativeCareerPanel({
                   <tbody className="divide-y divide-zinc-50">
                     {orientationView!.clusterScores.map((c) => (
                       <tr key={c.code}>
-                        <td className="px-3 py-2 text-zinc-800">{c.optionLabel}</td>
+                        <td className="px-3 py-2 font-medium text-zinc-800">{c.optionLabel}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-zinc-700">
-                          {c.score.toFixed(1)}
+                          <span className="inline-flex items-center justify-end gap-2">
+                            <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-zinc-100 sm:block">
+                              <span className="block h-full rounded-full bg-indigo-400" style={{ width: `${Math.max(0, Math.min(100, c.score))}%` }} />
+                            </span>
+                            <span className="font-semibold">{c.score.toFixed(1)}</span>
+                          </span>
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-zinc-700">
                           {fmtPct(c.averagePercentage)}
@@ -488,17 +490,13 @@ export function StudentAdministrativeCareerPanel({
           )}
 
           <div>
-            <p className="text-[11px] uppercase tracking-wide text-zinc-400 mb-1.5">
-              Historique d&apos;orientation (trimestres)
-            </p>
+            <p className={SUBTITLE}>Historique d&apos;orientation (trimestres)</p>
             {!history?.terms?.length ? (
-              <p className="text-sm text-zinc-400">
-                Aucun trimestre délibéré / archivé pour cet élève.
-              </p>
+              <ProfileEmpty icon={Route} message="Aucun trimestre délibéré ou archivé" hint="L’historique apparaît après les délibérations." />
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-zinc-100 max-h-56 overflow-y-auto">
+              <div className="overflow-x-auto rounded-xl border border-zinc-200/70 max-h-64 overflow-y-auto">
                 <table className="w-full text-xs">
-                  <thead className="bg-zinc-50 text-zinc-500 uppercase tracking-wide sticky top-0">
+                  <thead className="bg-zinc-50 text-[11px] text-zinc-500 uppercase tracking-wide sticky top-0">
                     <tr>
                       <th className="text-left px-3 py-2 font-medium">Année</th>
                       <th className="text-left px-3 py-2 font-medium">Pér.</th>
@@ -515,10 +513,12 @@ export function StudentAdministrativeCareerPanel({
                         <td className="px-3 py-2 text-zinc-600">{termLabel(t.term)}</td>
                         <td className="px-3 py-2 text-zinc-700">{t.className ?? '—'}</td>
                         <td className="px-3 py-2 text-zinc-700">{t.optionName ?? '—'}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-zinc-800">
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-zinc-900">
                           {fmtPct(t.finalPercentage)}
                         </td>
-                        <td className="px-3 py-2 text-zinc-600">{t.decision ?? '—'}</td>
+                        <td className="px-3 py-2">
+                          {t.decision ? <ProfilePill tone="indigo">{t.decision}</ProfilePill> : <span className="text-zinc-400">—</span>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -527,13 +527,13 @@ export function StudentAdministrativeCareerPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-4">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={!canWrite || orientMutation.isPending}
               onClick={() => void orientMutation.mutateAsync()}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold',
+                'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm',
                 canWrite
                   ? 'bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50'
                   : 'bg-zinc-100 text-zinc-400 cursor-not-allowed',
@@ -553,11 +553,11 @@ export function StudentAdministrativeCareerPanel({
             </button>
           </div>
 
-          <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3">
+          <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-white p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-zinc-800 flex items-center gap-1.5">
-                  <FileBadge size={14} className="text-indigo-600" />
+                <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
+                  <ProfileIcon icon={FileBadge} tone="indigo" size="sm" />
                   Certificat de fréquentation
                 </h3>
                 <p className="text-xs text-zinc-500 mt-0.5">
@@ -570,7 +570,7 @@ export function StudentAdministrativeCareerPanel({
                     type="checkbox"
                     checked={persistValidated}
                     onChange={(e) => setPersistValidated(e.target.checked)}
-                    className="rounded border-zinc-300"
+                    className="h-4 w-4 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
                   />
                   Valider à l&apos;émission
                 </label>
@@ -583,7 +583,7 @@ export function StudentAdministrativeCareerPanel({
                 disabled={!canWrite || certMutation.isPending}
                 onClick={() => void certMutation.mutateAsync()}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold',
+                  'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-sm',
                   canWrite
                     ? 'bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-50'
                     : 'bg-zinc-100 text-zinc-400 cursor-not-allowed',
@@ -601,14 +601,14 @@ export function StudentAdministrativeCareerPanel({
                   <button
                     type="button"
                     onClick={handlePrintCertificate}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                    className={PROFILE_BTN_SECONDARY}
                   >
                     <Printer size={13} /> Imprimer
                   </button>
                   <button
                     type="button"
                     onClick={handleDownloadCertificate}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                    className={PROFILE_BTN_SECONDARY}
                   >
                     <Download size={13} /> Télécharger
                   </button>
@@ -619,7 +619,7 @@ export function StudentAdministrativeCareerPanel({
             {certificate && (
               <div
                 ref={printAnchorRef}
-                className="rounded-lg border border-zinc-200 bg-white p-4 text-sm space-y-2"
+                className="rounded-xl border border-zinc-200/70 bg-white p-4 text-sm space-y-3 shadow-sm"
               >
                 <p className="font-semibold text-zinc-900">
                   {certificate.student.fullName}{' '}
@@ -639,7 +639,7 @@ export function StudentAdministrativeCareerPanel({
                         : 'text-amber-700',
                     )}
                   >
-                    {certificate.validationStatus}
+                    {certificate.validationStatus === 'VALIDATED' ? 'Validé' : certificate.validationStatus === 'DRAFT' ? 'Brouillon' : certificate.validationStatus}
                   </span>
                   {' · '}
                   N° {certificate.certificateId}
@@ -649,13 +649,19 @@ export function StudentAdministrativeCareerPanel({
                   {' · '}
                   Moyenne : {fmtPct(certificate.globalAveragePercentage)}
                 </p>
-                <ul className="text-xs text-zinc-500 space-y-0.5">
+                <ul className="grid gap-1.5 sm:grid-cols-2">
                   {certificate.certificationChecks.map((c) => (
-                    <li key={c.code}>
-                      <span className={c.ok ? 'text-emerald-600' : 'text-amber-600'}>
-                        {c.ok ? '✓' : '!'}
-                      </span>{' '}
-                      {c.code} — {c.detail}
+                    <li
+                      key={c.code}
+                      className={cn(
+                        'flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-xs ring-1',
+                        c.ok ? 'bg-emerald-50/60 text-emerald-900 ring-emerald-100' : 'bg-amber-50/70 text-amber-900 ring-amber-100',
+                      )}
+                    >
+                      {c.ok
+                        ? <CheckCircle2 size={13} className="mt-px shrink-0 text-emerald-600" />
+                        : <AlertTriangle size={13} className="mt-px shrink-0 text-amber-600" />}
+                      <span className="min-w-0"><span className="font-semibold">{c.code}</span> — {c.detail}</span>
                     </li>
                   ))}
                 </ul>
@@ -667,9 +673,11 @@ export function StudentAdministrativeCareerPanel({
           </div>
         </>
       )}
-    </div>
+    </ProfileCard>
   )
 }
+
+const SUBTITLE = 'mb-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400'
 
 function StatTile({
   label,
@@ -681,11 +689,16 @@ function StatTile({
   emphasize?: boolean
 }) {
   return (
-    <div className="rounded-lg border border-zinc-100 bg-zinc-50/80 px-3 py-2.5">
-      <p className="text-[11px] uppercase tracking-wide text-zinc-400 mb-0.5">{label}</p>
+    <div
+      className={cn(
+        'rounded-xl px-4 py-3 ring-1',
+        emphasize ? 'bg-indigo-50 ring-indigo-100' : 'bg-zinc-50/80 ring-zinc-200/70',
+      )}
+    >
+      <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-400 mb-0.5">{label}</p>
       <p
         className={cn(
-          'text-sm font-semibold truncate',
+          'text-base font-bold truncate',
           emphasize ? 'text-indigo-700' : 'text-zinc-900',
         )}
         title={value}

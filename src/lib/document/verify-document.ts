@@ -1,4 +1,8 @@
-import type { DocumentVerifyFailureReason, DocumentVerifyResult } from '@/types/document-verify'
+import type {
+  BulletinVerifyDetails,
+  DocumentVerifyFailureReason,
+  DocumentVerifyResult,
+} from '@/types/document-verify'
 
 const REASON_LABELS: Record<DocumentVerifyFailureReason, string> = {
   INVALID_TOKEN: 'QR code invalide ou illisible.',
@@ -82,4 +86,20 @@ export function formatDocumentDate(iso: string): string {
     month: 'long',
     year: 'numeric',
   })
+}
+
+/** « 1er trimestre · 68,4 % · Admis(e) » — null s'il n'y a rien à montrer. */
+export function bulletinResultLine(details: BulletinVerifyDetails | null | undefined): string | null {
+  if (!details) return null
+  const parts: string[] = []
+  if (details.termLabel) parts.push(details.termLabel)
+  if (typeof details.percentage === 'number' && Number.isFinite(details.percentage)) {
+    const pct = details.percentage.toLocaleString('fr-FR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })
+    parts.push(`${pct} %`)
+  }
+  if (details.decisionLabel) parts.push(details.decisionLabel)
+  return parts.length > 0 ? parts.join(' · ') : null
 }

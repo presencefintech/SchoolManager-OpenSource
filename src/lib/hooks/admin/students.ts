@@ -143,46 +143,23 @@ export function useRejectApplication() {
 export function useSecurityAction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, action, reason }: { id: number; action: StudentSecurityAction; reason?: string }) =>
-      studentsApi.securityAction(id, action, reason),
-    onMutate: async ({ id, action }) => {
-      const locked = action === 'BLOCK'
-      const detailKey = ['admin', 'students', id] as const
-      await qc.cancelQueries({ queryKey: detailKey })
-      await qc.cancelQueries({ queryKey: ['admin', 'students', 'list'] })
-
-      const previousDetail = qc.getQueryData<StudentDetail>(detailKey)
-      if (previousDetail) {
-        qc.setQueryData<StudentDetail>(detailKey, {
-          ...previousDetail,
-          isPaymentLocked: locked,
-        })
-      }
-
-      const listSnapshots = qc.getQueriesData<PaginatedResponse<StudentListItem>>({
-        queryKey: ['admin', 'students', 'list'],
-      })
-      listSnapshots.forEach(([key, data]) => {
-        if (!data?.data) return
-        qc.setQueryData(key, {
-          ...data,
-          data: data.data.map((s) =>
-            s.id === id ? { ...s, isPaymentLocked: locked } : s,
-          ),
-        })
-      })
-
-      return { previousDetail, listSnapshots }
-    },
-    onError: (_err, { id }, ctx) => {
-      if (ctx?.previousDetail) qc.setQueryData(['admin', 'students', id], ctx.previousDetail)
-      ctx?.listSnapshots.forEach(([key, data]) => {
-        if (data) qc.setQueryData(key, data)
-      })
-    },
+    mutationFn: ({
+      id,
+      action,
+      reason,
+      notifyParents,
+    }: {
+      id: number
+      action: StudentSecurityAction
+      reason?: string
+      /** false : bloquer sans envoyer d'alerte aux parents (doublon, carte perdue). */
+      notifyParents?: boolean
+    }) => studentsApi.securityAction(id, action, reason, notifyParents),
     onSettled: (_data, _err, { id }) => {
+      // Le statut change : fiche, listes d'élèves et page des badges doivent se recharger.
       void qc.invalidateQueries({ queryKey: ['admin', 'students', id] })
       void qc.invalidateQueries({ queryKey: ['admin', 'students', 'list'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'enrollments', 'class'] })
     },
   })
 }

@@ -36,6 +36,10 @@ export const feeCreationSchema = z
     scope: z.enum(['ALL', 'SECTIONS', 'OPTIONS', 'CLASSES']),
     scopeIds: z.array(z.number().int().positive()),
     studentCategories: z.array(z.string()).max(10, '10 catégories maximum'),
+    /** SAME = un prix pour tous ; BY_CATEGORY = `amount` pour Standard + un prix par catégorie. */
+    priceMode: z.enum(['SAME', 'BY_CATEGORY']),
+    /** Prix par catégorie (vide = la catégorie paie le prix Standard). */
+    categoryPrices: z.array(z.object({ code: z.string(), amount: z.string().trim() })).max(10),
     generateObligations: z.boolean(),
   })
   .superRefine((v, ctx) => {
@@ -58,6 +62,16 @@ export const feeCreationSchema = z
     if (v.scope !== 'ALL' && v.scopeIds.length === 0) {
       issue(['scopeIds'], 'Choisissez au moins un élément du périmètre')
     }
+    if (v.priceMode === 'BY_CATEGORY') {
+      if (v.scheduleType === 'INSTALLMENT') {
+        issue(['categoryPrices'], 'Prix par catégorie : frais unique ou mensuel uniquement')
+      }
+      const filled = v.categoryPrices.filter((p) => p.amount !== '')
+      if (filled.length === 0) issue(['categoryPrices'], 'Indiquez le prix d’au moins une catégorie')
+      v.categoryPrices.forEach((p, i) => {
+        if (p.amount !== '' && !isValidAmount(p.amount)) issue(['categoryPrices', i, 'amount'], AMOUNT_HINT)
+      })
+    }
   })
 
 export type FeeCreationFormValues = z.infer<typeof feeCreationSchema>
@@ -73,6 +87,8 @@ export const EMPTY_FEE_FORM: FeeCreationFormValues = {
   scope: 'ALL',
   scopeIds: [],
   studentCategories: [],
+  priceMode: 'SAME',
+  categoryPrices: [],
   generateObligations: true,
 }
 
@@ -104,12 +120,19 @@ export function toCreateFeePayload(
         ? { amount: toAmount(v.amount), dueDayOfMonth: Number(v.dueDayOfMonth) }
         : { amount: toAmount(v.amount), ...(v.dueDate ? { dueDate: v.dueDate } : {}) }
 
-  const categories = v.studentCategories.length ? { studentCategories: v.studentCategories } : {}
+  const byCategory = v.priceMode === 'BY_CATEGORY' && v.scheduleType !== 'INSTALLMENT'
+  const categoryPrices = byCategory
+    ? v.categoryPrices
+        .filter((p) => p.amount !== '')
+        .map((p) => ({ studentCategory: p.code, amount: toAmount(p.amount) }))
+    : []
+  // Prix par catégorie : tous les élèves du périmètre paient (Standard = les autres) — pas de restriction.
+  const categories = !byCategory && v.studentCategories.length ? { studentCategories: v.studentCategories } : {}
   // Le backend exclut appliesToAll + studentCategories : « toute l'école, catégories X » s'exprime
   // par les seules catégories.
   const scope: Pick<CreateFeePayload, 'appliesToAll' | 'classIds' | 'optionIds' | 'sectionIds' | 'studentCategories'> =
     v.scope === 'ALL'
-      ? v.studentCategories.length
+      ? 'studentCategories' in categories
         ? categories
         : { appliesToAll: true }
       : {
@@ -127,6 +150,7 @@ export function toCreateFeePayload(
     currency: ctx.currency,
     ...schedule,
     ...scope,
+    ...(categoryPrices.length ? { categoryPrices } : {}),
     generateObligations: v.generateObligations,
   }
 }

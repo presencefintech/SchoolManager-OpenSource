@@ -6,8 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   UserPlus, Plus, Lock, CheckCircle, Flag,
-  Loader2, ChevronLeft, ChevronRight, XCircle,
-  PauseCircle, RefreshCw,
+  Loader2, XCircle, X,
+  PauseCircle, RefreshCw, Users, Wallet, ArrowUpCircle, Pencil, Building2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatRdcFullName, formatStudentFullName } from '@/lib/utils/student-name.util'
@@ -26,6 +26,11 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/providers/toast-provider'
 import type { EnrollmentListItem } from '@/types/admin'
 import { useSchoolMoney } from '@/lib/finance/use-school-money'
+import { ProfileModal } from '@/components/admin/students/profile-ui'
+import {
+  Avatar, ClassPill, FitText, HERO_BTN_PRIMARY, HeroStat, LIST_CARD, LIST_ROW, LIST_TH,
+  ListEmpty, ListHero, ListPagination, ListSkeleton, StatusPill, fitTextClass, initialsOf,
+} from '@/components/admin/shared/list-ui'
 
 // Fenêtres ouvertes au clic (~2 000 lignes + champ téléphone) : hors du JS initial de la page
 const EnrollmentCreateModal = dynamic(
@@ -61,6 +66,26 @@ const STATUS_CFG: Record<string, { label: string; cls: string }> = {
 
 const ENROLLMENT_FILTER_DEFAULTS = { search: '', status: '', balance: '' }
 
+const MODAL_LABEL = 'mb-1.5 block text-xs font-medium text-zinc-600'
+const MODAL_INPUT =
+  'w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40'
+const MODAL_BTN_SECONDARY =
+  'inline-flex items-center justify-center rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50'
+const MODAL_BTN_PRIMARY =
+  'inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50'
+
+/** Montant aligné à droite ; un montant long passe en plus petit au lieu d'élargir la colonne. */
+function Money({ value, className }: { value: string; className?: string }) {
+  return (
+    <span
+      className={cn('block truncate tabular-nums', value.length > 13 ? 'text-xs' : 'text-[13px]', className)}
+      title={value}
+    >
+      {value}
+    </span>
+  )
+}
+
 function PromoteModal({ enrollment, onClose }: { enrollment: EnrollmentListItem; onClose: () => void }) {
   const toast = useToast()
   const { data: classes = [] } = useClasses()
@@ -78,18 +103,28 @@ function PromoteModal({ enrollment, onClose }: { enrollment: EnrollmentListItem;
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 mx-4">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Promouvoir l&apos;élève</h2>
-        <p className="text-sm text-zinc-500 mb-5">{formatStudentFullName(enrollment)}</p>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <ProfileModal
+      icon={ArrowUpCircle}
+      title="Promouvoir l’élève"
+      subtitle={formatStudentFullName(enrollment)}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={MODAL_BTN_SECONDARY}>Annuler</button>
+          <button type="submit" form="promote-form" disabled={isPending} className={MODAL_BTN_PRIMARY}>
+            {isPending ? 'En cours…' : 'Promouvoir'}
+          </button>
+        </>
+      }
+    >
+        <form id="promote-form" onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Classe cible</label>
+            <label className={MODAL_LABEL}>Classe cible</label>
             <select
               required
               value={classId}
               onChange={(e) => setClassId(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              className={MODAL_INPUT}
             >
               <option value="">Sélectionner...</option>
               {classes.filter((c) => c.id !== enrollment.classId && c.isActive).map((c) => (
@@ -97,16 +132,9 @@ function PromoteModal({ enrollment, onClose }: { enrollment: EnrollmentListItem;
               ))}
             </select>
           </div>
-          {error && <p className="text-xs text-red-500 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50">Annuler</button>
-            <button type="submit" disabled={isPending} className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50">
-              {isPending ? 'En cours...' : 'Promouvoir'}
-            </button>
-          </div>
+          {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 ring-1 ring-red-100">{error}</p>}
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -133,17 +161,27 @@ function UpdateEnrollmentModal({ enrollment, onClose }: { enrollment: Enrollment
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 mx-4">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Modifier l&apos;inscription</h2>
-        <p className="text-sm text-zinc-500 mb-5">{formatStudentFullName(enrollment)}</p>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <ProfileModal
+      icon={Pencil}
+      title="Modifier l’inscription"
+      subtitle={formatStudentFullName(enrollment)}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={MODAL_BTN_SECONDARY}>Annuler</button>
+          <button type="submit" form="update-enrollment-form" disabled={isPending} className={MODAL_BTN_PRIMARY}>
+            {isPending ? 'En cours…' : 'Enregistrer'}
+          </button>
+        </>
+      }
+    >
+        <form id="update-enrollment-form" onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Classe</label>
+            <label className={MODAL_LABEL}>Classe</label>
             <select
               value={classId}
               onChange={(e) => setClassId(e.target.value === '' ? '' : Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              className={MODAL_INPUT}
             >
               <option value="">Sélectionner...</option>
               {classes.map((c) => (
@@ -152,24 +190,17 @@ function UpdateEnrollmentModal({ enrollment, onClose }: { enrollment: Enrollment
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Bourse (%)</label>
+            <label className={MODAL_LABEL}>Bourse (%)</label>
             <input
               type="number" min={0} max={100}
               value={scholarshipPercent}
               onChange={(e) => setScholarshipPercent(e.target.value === '' ? '' : Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+              className={MODAL_INPUT}
             />
           </div>
-          {error && <p className="text-xs text-red-500 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50">Annuler</button>
-            <button type="submit" disabled={isPending} className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50">
-              {isPending ? 'En cours...' : 'Enregistrer'}
-            </button>
-          </div>
+          {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 ring-1 ring-red-100">{error}</p>}
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -194,39 +225,50 @@ function TransferEnrollmentModal({ enrollment, onClose }: { enrollment: Enrollme
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 mx-4">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Transférer vers une autre école</h2>
-        <p className="text-sm text-zinc-500 mb-5">{formatStudentFullName(enrollment)}</p>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Identifiant école cible</label>
-            <input
-              type="number" min={1} required
-              value={targetSchoolId}
-              onChange={(e) => setTargetSchoolId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-            />
+    <ProfileModal
+      icon={Building2}
+      tone="sky"
+      title="Transférer vers une autre école"
+      subtitle={formatStudentFullName(enrollment)}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={MODAL_BTN_SECONDARY}>Annuler</button>
+          <button
+            type="submit"
+            form="transfer-enrollment-form"
+            disabled={isPending}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
+          >
+            {isPending ? 'Transfert…' : 'Transférer'}
+          </button>
+        </>
+      }
+    >
+        <form id="transfer-enrollment-form" onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={MODAL_LABEL}>Identifiant école cible</label>
+              <input
+                type="number" min={1} required
+                value={targetSchoolId}
+                onChange={(e) => setTargetSchoolId(e.target.value)}
+                className={MODAL_INPUT}
+              />
+            </div>
+            <div>
+              <label className={MODAL_LABEL}>Classe cible (facultatif)</label>
+              <input
+                type="number" min={1}
+                value={newClassId}
+                onChange={(e) => setNewClassId(e.target.value)}
+                className={MODAL_INPUT}
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Classe cible (optionnel)</label>
-            <input
-              type="number" min={1}
-              value={newClassId}
-              onChange={(e) => setNewClassId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-            />
-          </div>
-          {error && <p className="text-xs text-red-500 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50">Annuler</button>
-            <button type="submit" disabled={isPending} className="flex-1 px-4 py-2 rounded-xl bg-blue-600 text-sm text-white font-medium hover:bg-blue-700 disabled:opacity-50">
-              {isPending ? 'Transfert...' : 'Transférer'}
-            </button>
-          </div>
+          {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 ring-1 ring-red-100">{error}</p>}
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -300,6 +342,25 @@ function EnrollmentsPageContent() {
   }, [enrollmentsRaw, filters.balance])
   const totalPages = enrollmentsData?.totalPages ?? 1
   const total = enrollmentsData?.total ?? 0
+
+  /** Totaux des lignes affichées (page courante, après filtre de situation). */
+  const pageTotals = useMemo(() => {
+    return enrollments.reduce(
+      (acc, en) => {
+        const due = en.totalFees ?? 0
+        const paid = en.feesPaid ?? 0
+        const balance = en.feesBalance ?? due - paid
+        acc.due += due
+        acc.paid += paid
+        if (balance > 0) {
+          acc.balance += balance
+          acc.debtors += 1
+        }
+        return acc
+      },
+      { due: 0, paid: 0, balance: 0, debtors: 0 },
+    )
+  }, [enrollments])
 
   useEffect(() => {
     const q = searchParams.get('search')
@@ -405,27 +466,36 @@ function EnrollmentsPageContent() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <motion.div
-        className="bg-white border-b border-zinc-200"
-        initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}
-      >
-        <div className="max-w-7xl mx-auto px-8 py-6 flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-zinc-900">Inscriptions</h1>
-            {total > 0 && <p className="text-sm text-zinc-400 mt-0.5">{total} élève{total !== 1 ? 's' : ''} inscrit{total !== 1 ? 's' : ''}</p>}
-          </div>
-          <button
-            onClick={() => setShowModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
-          >
+    <div className="min-h-screen bg-gradient-to-b from-emerald-50/40 via-zinc-50 to-zinc-100/80">
+      <ListHero
+        eyebrow="Scolarité · Dossiers"
+        title="Inscriptions"
+        subtitle="Frais, paiements et statut du dossier de chaque élève"
+        actions={
+          <button type="button" onClick={() => setShowModal(true)} className={HERO_BTN_PRIMARY}>
             <Plus size={15} />
             Nouvelle inscription
           </button>
+        }
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <HeroStat icon={Users} label="Élèves inscrits" value={total || '—'} hint="toutes classes confondues" />
+          <HeroStat
+            icon={Wallet}
+            label="Solde dû (page affichée)"
+            value={fmtMoney(pageTotals.balance)}
+            hint={`${pageTotals.debtors} élève(s) avec un solde sur ${enrollments.length}`}
+          />
+          <HeroStat
+            icon={CheckCircle}
+            label="Encaissé (page affichée)"
+            value={fmtMoney(pageTotals.paid)}
+            hint={pageTotals.due > 0 ? `${Math.round((pageTotals.paid / pageTotals.due) * 100)} % des frais dus` : undefined}
+          />
         </div>
-      </motion.div>
+      </ListHero>
 
-      <div className="max-w-7xl mx-auto px-8 py-6 space-y-4">
+      <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
         <AdminMultiCriteriaSearch
           title="Rechercher une inscription"
           primaryPlaceholder="Nom, prénom, matricule…"
@@ -468,67 +538,104 @@ function EnrollmentsPageContent() {
           ]}
         />
 
-        <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] overflow-hidden">
+        <div className={LIST_CARD}>
           {isLoading ? (
-            <div className="p-4 space-y-3">{[...Array(6)].map((_, i) => <Sk key={i} className="h-14" />)}</div>
+            <ListSkeleton rows={8} />
           ) : enrollments.length ? (
             <>
+              {/* Colonnes de largeur fixe ; montants alignés à droite en chiffres tabulaires */}
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px]">
+                <table className="w-full min-w-[980px] table-fixed">
+                  <colgroup>
+                    <col className="w-[29%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[10%]" />
+                  </colgroup>
                   <thead>
-                    <tr className="border-b border-zinc-100">
-                      <th className="text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide px-5 py-3">Élève</th>
-                      <th className="text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide px-5 py-3">Classe</th>
-                      <th className="text-right text-xs font-semibold text-zinc-400 uppercase tracking-wide px-5 py-3">Frais dus</th>
-                      <th className="text-right text-xs font-semibold text-zinc-400 uppercase tracking-wide px-5 py-3">Payé</th>
-                      <th className="text-right text-xs font-semibold text-zinc-400 uppercase tracking-wide px-5 py-3">Solde</th>
-                      <th className="text-left text-xs font-semibold text-zinc-400 uppercase tracking-wide px-5 py-3">Statut</th>
-                      <th className="px-5 py-3 text-right text-xs font-semibold text-zinc-400 uppercase tracking-wide">Actions</th>
+                    <tr className="border-b border-zinc-100 bg-zinc-50/70">
+                      <th className={cn(LIST_TH, 'pl-5 text-left')}>Élève</th>
+                      <th className={cn(LIST_TH, 'text-left')}>Classe</th>
+                      <th className={cn(LIST_TH, 'text-right')}>Frais dus</th>
+                      <th className={cn(LIST_TH, 'text-right')}>Payé</th>
+                      <th className={cn(LIST_TH, 'text-right')}>Solde</th>
+                      <th className={cn(LIST_TH, 'text-left')}>Statut</th>
+                      <th className={cn(LIST_TH, 'pr-5 text-right')}>Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-50">
+                  <tbody>
                     {enrollments.map((en) => {
                       const sc = STATUS_CFG[en.status] ?? { label: en.status, cls: 'bg-zinc-100 text-zinc-500' }
                       const balance = en.feesBalance ?? (en.totalFees ?? 0) - (en.feesPaid ?? 0)
+                      const due = en.totalFees ?? 0
+                      const paid = en.feesPaid ?? 0
+                      const ratio = due > 0 ? Math.min(100, Math.max(0, (paid / due) * 100)) : 0
+                      const name = formatStudentFullName(en)
                       return (
                         <tr
                           key={en.id}
-                          className="hover:bg-zinc-50 transition-colors cursor-pointer"
+                          className={cn(LIST_ROW, 'cursor-pointer', selectedId === en.id && 'bg-emerald-50/50')}
                           onClick={() => openDetail(en)}
                         >
-                          <td className="px-5 py-3">
-                            <p className="text-sm font-medium text-zinc-900">{formatStudentFullName(en)}</p>
-                            {en.matricule && <p className="text-xs text-zinc-400 font-mono mt-0.5">{en.matricule}</p>}
-                            <StudentFinanceBadges
-                              className="mt-1"
-                              debtAmount={balance > 0 ? balance : undefined}
-                              isPaymentLocked={en.isPaymentLocked}
-                              activeMoratoriumId={en.activeMoratoriumId}
-                              biometricStatus={en.biometricStatus}
-                              scholarshipPercent={en.scholarshipPercent}
-                            />
+                          <td className="py-3 pl-5 pr-4 align-middle">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <Avatar name={name} />
+                              <div className="min-w-0 flex-1">
+                                <FitText text={name} className="font-semibold leading-snug text-zinc-900" />
+                                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+                                  {en.matricule && (
+                                    <span className="truncate font-mono text-[11px] text-zinc-400" title={en.matricule}>
+                                      {en.matricule}
+                                    </span>
+                                  )}
+                                  <StudentFinanceBadges
+                                    debtAmount={balance > 0 ? balance : undefined}
+                                    isPaymentLocked={en.isPaymentLocked}
+                                    activeMoratoriumId={en.activeMoratoriumId}
+                                    biometricStatus={en.biometricStatus}
+                                    scholarshipPercent={en.scholarshipPercent}
+                                  />
+                                </div>
+                              </div>
+                            </div>
                           </td>
-                          <td className="px-5 py-3 text-sm text-zinc-500">{en.className ?? '—'}</td>
-                          <td className="px-5 py-3 text-sm text-right tabular-nums text-zinc-600">{fmtMoney(en.totalFees ?? 0)}</td>
-                          <td className="px-5 py-3 text-sm text-right tabular-nums text-emerald-700">{fmtMoney(en.feesPaid ?? 0)}</td>
-                          <td className={cn('px-5 py-3 text-sm text-right tabular-nums font-semibold', balance > 0 ? 'text-red-600' : 'text-emerald-700')}>
-                            {fmtMoney(balance)}
+                          <td className="px-4 py-3 align-middle">
+                            <ClassPill name={en.className} />
                           </td>
-                          <td className="px-5 py-3">
-                            <div className="flex items-center gap-1.5">
-                              <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full', sc.cls)}>{sc.label}</span>
+                          <td className="px-4 py-3 text-right align-middle">
+                            <Money value={fmtMoney(due)} className="text-zinc-700" />
+                          </td>
+                          <td className="px-4 py-3 text-right align-middle">
+                            <Money value={fmtMoney(paid)} className="text-emerald-700" />
+                            <span className="ml-auto mt-1 block h-1 w-full max-w-[96px] overflow-hidden rounded-full bg-zinc-100" title={`${Math.round(ratio)} % payé`}>
+                              <span
+                                className={cn('block h-full rounded-full', ratio >= 100 ? 'bg-emerald-500' : ratio > 0 ? 'bg-emerald-400' : 'bg-zinc-200')}
+                                style={{ width: `${ratio}%` }}
+                              />
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right align-middle">
+                            <Money value={fmtMoney(balance)} className={cn('font-bold', balance > 0 ? 'text-red-600' : 'text-emerald-700')} />
+                          </td>
+                          <td className="px-4 py-3 align-middle">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <StatusPill label={sc.label} className={sc.cls} />
                               {en.isLocked && (
-                                <span title="Dossier verrouillé">
-                                  <Lock size={11} className="text-amber-500" />
+                                <span title="Dossier verrouillé" className="shrink-0">
+                                  <Lock size={12} className="text-amber-500" />
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-5 py-3" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="py-3 pl-2 pr-5 align-middle" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1">
                               {en.status === 'PENDING_ENROLLMENT' && (
                                 <>
                                   <button
+                                    type="button"
                                     onClick={() => approveMutation.mutate(en.id, {
                                       onSuccess: (res) => {
                                         const pack = res.data?.explicitFeePack
@@ -550,33 +657,38 @@ function EnrollmentsPageContent() {
                                     })}
                                     disabled={approveMutation.isPending || rejectMutation.isPending}
                                     title="Approuver"
-                                    className="p-1.5 rounded-lg bg-teal-50 text-teal-600 hover:bg-teal-100 transition-colors"
+                                    aria-label={`Approuver ${name}`}
+                                    className="rounded-lg border border-teal-200 bg-teal-50 p-1.5 text-teal-700 transition-colors hover:bg-teal-100 disabled:opacity-50"
                                   >
-                                    <CheckCircle size={13} />
+                                    <CheckCircle size={14} />
                                   </button>
                                   <button
+                                    type="button"
                                     onClick={() => {
                                       setRejectTarget(en)
                                       setRejectReason('')
                                     }}
                                     disabled={approveMutation.isPending || rejectMutation.isPending}
                                     title="Refuser"
-                                    className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                                    aria-label={`Refuser ${name}`}
+                                    className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-600 transition-colors hover:bg-red-100 disabled:opacity-50"
                                   >
-                                    <XCircle size={13} />
+                                    <XCircle size={14} />
                                   </button>
                                 </>
                               )}
                               {en.status === 'APPROVED' && (
                                 <button
+                                  type="button"
                                   onClick={() => finalizeMutation.mutate(en.id, {
                                     onSuccess: () => toast.success('Inscription finalisée'),
                                   })}
                                   disabled={finalizeMutation.isPending}
                                   title="Finaliser"
-                                  className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-colors"
+                                  aria-label={`Finaliser ${name}`}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
                                 >
-                                  <Flag size={13} />
+                                  <Flag size={14} />
                                 </button>
                               )}
                               <RowActionsMenu
@@ -656,25 +768,14 @@ function EnrollmentsPageContent() {
                   </tbody>
                 </table>
               </div>
-              {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-3 px-5 py-3 border-t border-zinc-100">
-                  <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                    className="p-1.5 rounded-lg border border-zinc-200 text-zinc-500 hover:bg-zinc-50 disabled:opacity-40">
-                    <ChevronLeft size={14} />
-                  </button>
-                  <span className="text-sm text-zinc-500">Page {page} / {totalPages}</span>
-                  <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-                    className="p-1.5 rounded-lg border border-zinc-200 text-zinc-500 hover:bg-zinc-50 disabled:opacity-40">
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              )}
+              <ListPagination page={page} totalPages={totalPages} total={total} onChange={setPage} unit="inscription(s)" />
             </>
           ) : (
-            <div className="py-14 text-center">
-              <UserPlus size={28} className="mx-auto text-zinc-200 mb-2" />
-              <p className="text-sm text-zinc-400">Aucune inscription trouvée</p>
-            </div>
+            <ListEmpty
+              icon={UserPlus}
+              message="Aucune inscription trouvée"
+              hint="Modifiez la recherche ou créez une nouvelle inscription."
+            />
           )}
         </div>
       </div>
@@ -684,26 +785,40 @@ function EnrollmentsPageContent() {
           <>
             <motion.div
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/40 z-40"
+              className="fixed inset-0 z-40 bg-zinc-950/40 backdrop-blur-sm"
               onClick={() => setSelectedId(null)}
             />
             <motion.aside
               initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="fixed top-0 right-0 h-full w-full max-w-lg bg-white shadow-2xl z-50 flex flex-col"
+              className="fixed right-0 top-0 z-50 flex h-full w-full max-w-lg flex-col bg-white shadow-2xl"
             >
-              <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100">
-                <div>
-                  <h2 className="text-base font-semibold text-zinc-900">Détail inscription</h2>
-                  {detail && (
-                    <p className="text-xs text-zinc-500">{formatRdcFullName(detail)} · {detail.matricule ?? '—'}</p>
-                  )}
+              <div className="relative overflow-hidden bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-500 px-5 py-5 text-white">
+                <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
+                <div className="relative flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-bold ring-1 ring-white/30">
+                      {initialsOf(detail ? formatRdcFullName(detail) : drawerStudentName)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-100">Détail de l’inscription</p>
+                      <h2 className={cn('truncate font-semibold', fitTextClass(drawerStudentName, [22, 32]).replace('text-sm', 'text-base'))} title={drawerStudentName}>
+                        {drawerStudentName}
+                      </h2>
+                      {detail?.matricule && <p className="font-mono text-xs text-emerald-50/90">{detail.matricule}</p>}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    aria-label="Fermer"
+                    className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+                  >
+                    <X size={18} />
+                  </button>
                 </div>
-                <button onClick={() => setSelectedId(null)} className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-400">
-                  <XCircle size={18} />
-                </button>
               </div>
-              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              <div className="flex-1 space-y-5 overflow-y-auto p-5">
                 {detailLoading ? (
                   <div className="space-y-3">{[...Array(4)].map((_, i) => <Sk key={i} className="h-12" />)}</div>
                 ) : detail ? (
@@ -717,18 +832,22 @@ function EnrollmentsPageContent() {
                     />
                     <div className="grid grid-cols-3 gap-2">
                       {[
-                        { label: 'Total frais', value: detail.totalFees ?? 0 },
-                        { label: 'Payé', value: detail.feesPaid ?? 0 },
-                        { label: 'Solde', value: detail.feesBalance ?? 0 },
-                      ].map(({ label, value }) => (
-                        <div key={label} className="rounded-xl bg-zinc-50 border border-zinc-100 px-3 py-2.5">
-                          <p className="text-[10px] text-zinc-400 uppercase tracking-wide">{label}</p>
-                          <p className="text-sm font-bold tabular-nums text-zinc-900">{fmtMoney(value)}</p>
+                        { label: 'Total frais', value: detail.totalFees ?? 0, cls: 'bg-zinc-50 ring-zinc-200/70 text-zinc-900' },
+                        { label: 'Payé', value: detail.feesPaid ?? 0, cls: 'bg-emerald-50 ring-emerald-100 text-emerald-700' },
+                        {
+                          label: 'Solde',
+                          value: detail.feesBalance ?? 0,
+                          cls: (detail.feesBalance ?? 0) > 0 ? 'bg-red-50 ring-red-100 text-red-700' : 'bg-emerald-50 ring-emerald-100 text-emerald-700',
+                        },
+                      ].map(({ label, value, cls }) => (
+                        <div key={label} className={cn('min-w-0 rounded-xl px-3 py-2.5 ring-1', cls)}>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">{label}</p>
+                          <Money value={fmtMoney(value)} className="font-bold" />
                         </div>
                       ))}
                     </div>
                     <div>
-                      <h3 className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-3">Sessions académiques</h3>
+                      <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Sessions académiques</h3>
                       <SessionEnrollmentsTable
                         enrollments={detail.enrollments ?? []}
                         onSync={handleSync}
@@ -736,38 +855,40 @@ function EnrollmentsPageContent() {
                         compact
                       />
                     </div>
-                    <div className="flex flex-wrap gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowEnrollSession(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700"
-                      >
-                        <UserPlus size={12} /> Inscrire à une session
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowMoratorium(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 text-indigo-700 text-xs font-medium hover:bg-indigo-50"
-                      >
-                        <PauseCircle size={12} /> Gérer le moratoire
-                      </button>
-                      {detail.enrollments?.[0]?.id && (
-                        <button
-                          type="button"
-                          onClick={() => handleSync(detail.enrollments![0].id)}
-                          disabled={syncingId != null}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 text-zinc-600 text-xs font-medium hover:bg-zinc-50 disabled:opacity-50"
-                        >
-                          {syncingId != null ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-                          Recalculer solde
-                        </button>
-                      )}
-                    </div>
                   </>
                 ) : (
-                  <p className="text-sm text-zinc-400">Impossible de charger le détail.</p>
+                  <ListEmpty icon={UserPlus} message="Impossible de charger le détail." />
                 )}
               </div>
+              {detail && (
+                <div className="flex flex-wrap gap-2 border-t border-zinc-100 bg-zinc-50/60 px-5 py-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowEnrollSession(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                  >
+                    <UserPlus size={13} /> Inscrire à une session
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowMoratorium(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <PauseCircle size={13} /> Gérer le moratoire
+                  </button>
+                  {detail.enrollments?.[0]?.id && (
+                    <button
+                      type="button"
+                      onClick={() => handleSync(detail.enrollments![0].id)}
+                      disabled={syncingId != null}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      {syncingId != null ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                      Recalculer solde
+                    </button>
+                  )}
+                </div>
+              )}
             </motion.aside>
           </>
         )}
@@ -805,25 +926,24 @@ function EnrollmentsPageContent() {
       )}
 
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-            <h2 className="text-base font-semibold text-zinc-900">Refuser la pré-inscription</h2>
-            <p className="mt-1 text-sm text-zinc-500">{formatStudentFullName(rejectTarget)}</p>
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              rows={3}
-              placeholder="Motif du refus…"
-              className="mt-3 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-200"
-            />
-            <div className="mt-4 flex gap-2">
+        <ProfileModal
+          icon={XCircle}
+          tone="red"
+          title="Refuser la pré-inscription"
+          subtitle={formatStudentFullName(rejectTarget)}
+          onClose={() => {
+            setRejectTarget(null)
+            setRejectReason('')
+          }}
+          footer={
+            <>
               <button
                 type="button"
                 onClick={() => {
                   setRejectTarget(null)
                   setRejectReason('')
                 }}
-                className="flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
+                className={MODAL_BTN_SECONDARY}
               >
                 Annuler
               </button>
@@ -848,13 +968,24 @@ function EnrollmentsPageContent() {
                     },
                   )
                 }}
-                className="flex-1 rounded-xl bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50"
               >
                 {rejectMutation.isPending ? 'Envoi…' : 'Confirmer le refus'}
               </button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <label className="block">
+            <span className={MODAL_LABEL}>Motif du refus *</span>
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              rows={3}
+              placeholder="Au moins 3 caractères"
+              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm focus:border-red-300 focus:outline-none focus:ring-2 focus:ring-red-200"
+            />
+          </label>
+        </ProfileModal>
       )}
 
       <ConfirmDialog

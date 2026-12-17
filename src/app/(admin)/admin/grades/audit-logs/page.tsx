@@ -12,6 +12,7 @@ import {
 import { adminGradesApi } from '@/lib/admin/api/grades.api'
 import { cn } from '@/lib/utils'
 import { TERM_LABELS } from '@/types/teacher-grades'
+import { GRADE_ENTRY_SOURCE_LABELS, type GradeEntrySource } from '@/lib/grades/locked-override'
 
 const PAGE_SIZE = 25
 const selectCls =
@@ -22,6 +23,8 @@ export default function AdminGradesAuditLogsPage() {
   const [subjectId, setSubjectId] = useState<number | ''>('')
   const [studentId, setStudentId] = useState('')
   const [teacherUserId, setTeacherUserId] = useState('')
+  const [source, setSource] = useState<GradeEntrySource | ''>('')
+  const [overridesOnly, setOverridesOnly] = useState(false)
   const [page, setPage] = useState(1)
 
   const contextQuery = useQuery({
@@ -35,10 +38,12 @@ export default function AdminGradesAuditLogsPage() {
       subjectId: typeof subjectId === 'number' ? subjectId : undefined,
       studentId: studentId.trim() ? Number(studentId) : undefined,
       teacherUserId: teacherUserId.trim() ? Number(teacherUserId) : undefined,
+      source: source || undefined,
+      lockedOverride: overridesOnly ? true : undefined,
       page,
       limit: PAGE_SIZE,
     }),
-    [classId, subjectId, studentId, teacherUserId, page],
+    [classId, subjectId, studentId, teacherUserId, source, overridesOnly, page],
   )
 
   const logsQuery = useQuery({
@@ -151,6 +156,35 @@ export default function AdminGradesAuditLogsPage() {
               placeholder="userId enseignant"
             />
           </label>
+          <label className="block">
+            <span className="text-xs font-medium text-zinc-600">Canal de saisie</span>
+            <select
+              className={cn(selectCls, 'mt-1')}
+              value={source}
+              onChange={(e) => {
+                setPage(1)
+                setSource(e.target.value as GradeEntrySource | '')
+              }}
+            >
+              <option value="">Tous</option>
+              {(Object.keys(GRADE_ENTRY_SOURCE_LABELS) as GradeEntrySource[]).map((s) => (
+                <option key={s} value={s}>
+                  {GRADE_ENTRY_SOURCE_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 self-end pb-2.5 text-sm text-zinc-700">
+            <input
+              type="checkbox"
+              checked={overridesOnly}
+              onChange={(e) => {
+                setPage(1)
+                setOverridesOnly(e.target.checked)
+              }}
+            />
+            Dérogations seulement (période verrouillée)
+          </label>
         </div>
 
         <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm overflow-hidden">
@@ -164,25 +198,29 @@ export default function AdminGradesAuditLogsPage() {
                   <th className="px-4 py-3 font-semibold">Évaluation</th>
                   <th className="px-4 py-3 font-semibold">Avant → Après</th>
                   <th className="px-4 py-3 font-semibold">Auteur</th>
+                  <th className="px-4 py-3 font-semibold">Canal</th>
                   <th className="px-4 py-3 font-semibold">Motif</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {logsQuery.isLoading ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-zinc-400">
+                    <td colSpan={8} className="px-4 py-10 text-center text-zinc-400">
                       Chargement du journal…
                     </td>
                   </tr>
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-zinc-400">
+                    <td colSpan={8} className="px-4 py-10 text-center text-zinc-400">
                       Aucune modification trouvée pour ces filtres.
                     </td>
                   </tr>
                 ) : (
                   items.map((log) => (
-                    <tr key={log.id} className="hover:bg-zinc-50/70 align-top">
+                    <tr
+                      key={log.id}
+                      className={cn('hover:bg-zinc-50/70 align-top', log.lockedOverride && 'bg-amber-50/60')}
+                    >
                       <td className="px-4 py-3 whitespace-nowrap text-zinc-600">
                         {formatDateTime(log.createdAt)}
                       </td>
@@ -221,6 +259,12 @@ export default function AdminGradesAuditLogsPage() {
                             Ens. {log.evaluation.teacher.fullName}
                           </p>
                         ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-zinc-600 whitespace-nowrap">
+                        {log.source ? GRADE_ENTRY_SOURCE_LABELS[log.source] ?? log.source : '—'}
+                        {log.lockedOverride && (
+                          <p className="mt-0.5 text-xs font-semibold text-amber-700">Dérogation</p>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-zinc-600 max-w-[200px]">
                         {log.reason || '—'}

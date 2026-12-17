@@ -1,5 +1,6 @@
 import {
   computeCr80ImagePlacement,
+  computeTopAnchoredCoverCrop,
   sanitizePrintDocumentTitle,
 } from '../export-geometry'
 import { CARD_HEIGHT_MM, CARD_WIDTH_MM } from '../card-dimensions'
@@ -52,5 +53,39 @@ describe('sanitizePrintDocumentTitle', () => {
     expect(sanitizePrintDocumentTitle('<script>x</script> Lycée')).toBe('scriptx/script Lycée')
     expect(sanitizePrintDocumentTitle('')).toBe('Établissement')
     expect(sanitizePrintDocumentTitle('A'.repeat(100)).length).toBe(80)
+  })
+})
+
+describe('computeTopAnchoredCoverCrop', () => {
+  it('photo carrée vers cadre 5:6 : retire la même largeur à gauche et à droite', () => {
+    expect(computeTopAnchoredCoverCrop(400, 400, 5, 6)).toEqual({
+      sx: expect.closeTo(33.333, 2),
+      sy: 0,
+      sw: expect.closeTo(333.333, 2),
+      sh: 400,
+    })
+  })
+
+  it('photo plus haute que le cadre : garde le haut (visage), coupe seulement le bas', () => {
+    expect(computeTopAnchoredCoverCrop(300, 400, 5, 6)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 300,
+      sh: 360,
+    })
+  })
+
+  it('ratio identique au cadre : image entière', () => {
+    expect(computeTopAnchoredCoverCrop(500, 600, 5, 6)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 500,
+      sh: 600,
+    })
+  })
+
+  it('dimensions invalides : null', () => {
+    expect(computeTopAnchoredCoverCrop(0, 400, 5, 6)).toBeNull()
+    expect(computeTopAnchoredCoverCrop(400, 400, 0, 6)).toBeNull()
   })
 })

@@ -26,6 +26,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PhoneInput } from '@/components/ui/phone-input'
 import { formatPhoneToE164, isValidInternationalPhone } from '@/lib/phone/validation'
 import { StaffInvitationRowActions } from '@/components/invitations/staff-invitation-row-actions'
+import { ResendInvitationDialog } from '@/components/invitations/resend-invitation-dialog'
+import type { ResendContact } from '@/lib/invitations/staff-invitation.utils'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { StudentPicker } from '@/components/ui/student-picker'
 import { WhatsAppInviteAssist } from '@/components/super-admin/whatsapp-invite-assist'
@@ -121,6 +123,7 @@ export default function AuthManagementPage() {
   const suspendUserMutation = useSuspendUserSuperAdmin()
   const reactivateUserMutation = useReactivateUserSuperAdmin()
   const [revokeTarget, setRevokeTarget] = useState<StaffInvitation | null>(null)
+  const [resendTarget, setResendTarget] = useState<StaffInvitation | null>(null)
   const [whatsappAssist, setWhatsappAssist] = useState<{
     link: string | null
     error?: string | null
@@ -294,10 +297,18 @@ export default function AuthManagementPage() {
   const handleResendStaffRow = (inv: StaffInvitation) => {
     if (!invSchoolId || !inv.userId) return
     setInvListError('')
+    resendStaffMutation.reset()
+    setResendTarget(inv)
+  }
+
+  const confirmResendStaff = (contact: ResendContact) => {
+    const inv = resendTarget
+    if (!invSchoolId || !inv?.userId) return
     resendStaffMutation.mutate(
-      { targetUserId: inv.userId, schoolId: invSchoolId },
+      { targetUserId: inv.userId, schoolId: invSchoolId, ...contact },
       {
         onSuccess: (res) => {
+          setResendTarget(null)
           setStaffFeedback({ type: 'success', message: res.message ?? 'Invitation renvoyée.' })
           setWhatsappAssist({
             link: res.whatsappDeepLink ?? null,
@@ -306,7 +317,6 @@ export default function AuthManagementPage() {
               : res.whatsappError ?? 'Lien WhatsApp non généré — code dans l’email',
           })
         },
-        onError: (err) => setInvListError(getApiErrorMessage(err)),
       },
     )
   }
@@ -922,6 +932,18 @@ export default function AuthManagementPage() {
         loading={revokeStaffMutation.isPending}
         onConfirm={confirmRevokeStaff}
         onCancel={() => setRevokeTarget(null)}
+      />
+
+      <ResendInvitationDialog
+        invitation={
+          resendTarget
+            ? { email: resendTarget.email, name: `${resendTarget.firstName} ${resendTarget.lastName}` }
+            : null
+        }
+        loading={resendStaffMutation.isPending}
+        error={resendStaffMutation.isError ? getApiErrorMessage(resendStaffMutation.error) : null}
+        onConfirm={confirmResendStaff}
+        onCancel={() => setResendTarget(null)}
       />
 
       <TempPasswordRevealModal

@@ -25,6 +25,7 @@ import {
   Wallet,
   Bell,
   Fingerprint,
+  CalendarDays,
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
@@ -42,6 +43,7 @@ const NAV_LINKS = [
   { label: 'Absences', href: '/director/absences', icon: UserX },
   { label: 'Fraude', href: '/director/fraude', icon: AlertTriangle },
   { label: 'Pédagogie', href: '/director/pedagogie', icon: GraduationCap },
+  { label: 'Calendrier scolaire', href: '/director/calendrier', icon: CalendarDays },
   { label: 'Fiches enseignants', href: '/director/pedagogie/fiches', icon: FileText },
   { label: 'Besoins matériels', href: '/director/besoins', icon: PackagePlus },
   { label: 'Discipline', href: '/director/discipline', icon: ShieldAlert },
@@ -49,6 +51,7 @@ const NAV_LINKS = [
   { label: 'Pointage du personnel', href: '/director/staff-attendance', icon: Fingerprint },
   { label: 'Parents & inspection', href: '/director/parents-inspection', icon: Handshake },
   { label: 'Finances', href: '/director/finances', icon: Wallet },
+  { label: 'Situation mensuelle', href: '/finances/rapports/situation-mensuelle', icon: FileText },
   { label: 'Communiqués', href: '/director/announcements', icon: Megaphone },
   { label: 'Notifications', href: '/director/notifications', icon: Bell },
   { label: 'Profil & sécurité', href: '/director/profil-securite', icon: UserCircle },

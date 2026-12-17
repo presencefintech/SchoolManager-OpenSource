@@ -1,11 +1,21 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AlertTriangle, CalendarRange, Loader2, Plus, Trash2, X } from 'lucide-react'
-import { useClasses, useCreateFee, useOptions, useSections, useStudentProfileCategories } from '@/lib/hooks/use-admin'
+import {
+  useClasses,
+  useCreateFee,
+  useFeePreview,
+  useOptions,
+  useSections,
+  useStudentProfileCategories,
+} from '@/lib/hooks/use-admin'
 import { useSchoolMoney } from '@/lib/finance/use-school-money'
+import { useAcademicSessions } from '@/lib/hooks/admin/enrollments'
+import { formatMonthYear } from '@/lib/finance/billing-window'
+import Link from 'next/link'
 import { formatMoney } from '@/lib/finance/currency'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { useToast } from '@/providers/toast-provider'
@@ -18,7 +28,7 @@ import {
   type FeeCreationFormValues,
   type FeeScope,
 } from '@/lib/finance/fee-creation-form'
-import type { FeeScheduleType } from '@/types/finance'
+import type { CreateFeePayload, FeePreviewMatrix, FeeScheduleType } from '@/types/finance'
 import { cn } from '@/lib/utils'
 
 export interface CreateFeeAcademicYear {
@@ -52,6 +62,66 @@ function FieldError({ message }: { message?: string }) {
   return message ? <p className="mt-1 text-[11px] text-red-600">{message}</p> : null
 }
 
+/** Requête d'aperçu stabilisée : pas d'appel serveur à chaque frappe. */
+function useDebounced<T>(value: T, delayMs: number): T {
+  const key = JSON.stringify(value)
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(JSON.parse(key) as T), delayMs)
+    return () => clearTimeout(t)
+  }, [key, delayMs])
+  return debounced
+}
+
+/** Matrice de la grille : qui paie combien, combien d'élèves, total attendu. */
+function FeePreviewTable({ matrix, currency }: { matrix: FeePreviewMatrix; currency: 'USD' | 'CDF' }) {
+  const money = (n: number | null) => (n == null ? 'variable' : formatMoney(n, currency))
+  const first = matrix.lines[0]?.name
+  const last = matrix.lines[matrix.lines.length - 1]?.name
+  return (
+    <div className="space-y-2">
+      <p className="text-[11px] text-zinc-500">
+        {matrix.lineCount} échéance(s)
+        {first ? ` : ${first}${matrix.lineCount > 1 && last ? ` → ${last}` : ''}` : ''}
+      </p>
+      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+        <table className="w-full text-xs">
+          <thead className="bg-zinc-50 text-zinc-500">
+            <tr>
+              <th className="px-2 py-1.5 text-left font-medium">Catégorie</th>
+              <th className="px-2 py-1.5 text-right font-medium">Par échéance</th>
+              <th className="px-2 py-1.5 text-right font-medium">Par élève / an</th>
+              <th className="px-2 py-1.5 text-right font-medium">Élèves</th>
+              <th className="px-2 py-1.5 text-right font-medium">Total attendu</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100 tabular-nums">
+            {matrix.rows.map((r) => (
+              <tr key={r.studentCategory} className={cn(r.students === 0 && 'text-zinc-400')}>
+                <td className="px-2 py-1.5 text-zinc-800">{r.label}</td>
+                <td className="px-2 py-1.5 text-right">{money(r.amountPerLine)}</td>
+                <td className="px-2 py-1.5 text-right">{money(r.yearTotalPerStudent)}</td>
+                <td className="px-2 py-1.5 text-right">{r.students}</td>
+                <td className="px-2 py-1.5 text-right font-medium">{money(r.expectedTotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="border-t border-zinc-200 bg-zinc-50 font-semibold text-zinc-800 tabular-nums">
+            <tr>
+              <td className="px-2 py-1.5" colSpan={3}>Total</td>
+              <td className="px-2 py-1.5 text-right">{matrix.totals.students}</td>
+              <td className="px-2 py-1.5 text-right">{money(matrix.totals.expectedTotal)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="text-[11px] text-zinc-400">
+        Élèves inscrits aujourd’hui dans le périmètre. Montants avant remises et bourses individuelles.
+      </p>
+    </div>
+  )
+}
+
 /**
  * « Créer un frais » sur le moteur V2 (POST /finance/fees) : une seule saisie crée les lignes
  * (une par échéance), la grille par périmètre et catégorie d'élève, et les dettes des élèves.
@@ -70,6 +140,8 @@ export function CreateFeeDialog({
   const { data: sections = [] } = useSections()
   const { data: options = [] } = useOptions()
   const categoriesQuery = useStudentProfileCategories()
+  const { data: sessions = [] } = useAcademicSessions()
+  const billing = sessions.find((s) => s.id === academicYear.id)
   const [serverError, setServerError] = useState('')
 
   const {
@@ -99,8 +171,38 @@ export function CreateFeeDialog({
 
   const preview = previewFeeLines(values)
 
+  // Catégories facultatives : une école sans autre catégorie que Standard ne voit rien à ce sujet.
+  const extraCategories = useMemo(
+    () => (categoriesQuery.data ?? []).filter((c) => c.code !== 'STANDARD'),
+    [categoriesQuery.data],
+  )
+  const showCategories = extraCategories.length > 0
+
+  // Aperçu serveur dès que le formulaire est complet (même validation que la création).
+  const parsedForm = feeCreationSchema.safeParse(values)
+  const previewPayload: CreateFeePayload | null =
+    parsedForm.success && currency
+      ? toCreateFeePayload(parsedForm.data, { academicYearId: academicYear.id, currency })
+      : null
+  const serverPreview = useFeePreview(useDebounced(previewPayload, 400))
+  const matrix = previewPayload ? serverPreview.data : undefined
+
+  function changePriceMode(next: 'SAME' | 'BY_CATEGORY') {
+    setValue('priceMode', next, { shouldValidate: true })
+    if (next === 'BY_CATEGORY') {
+      const current = new Map((values.categoryPrices ?? []).map((p) => [p.code, p.amount]))
+      setValue(
+        'categoryPrices',
+        extraCategories.map((c) => ({ code: c.code, amount: current.get(c.code) ?? '' })),
+      )
+      setValue('studentCategories', [])
+    }
+  }
+
   function changeSchedule(next: FeeScheduleType) {
     setValue('scheduleType', next)
+    // Prix par catégorie : frais unique ou mensuel uniquement.
+    if (next === 'INSTALLMENT') setValue('priceMode', 'SAME')
     if (next === 'INSTALLMENT' && installments.fields.length === 0) {
       installments.replace(quarterlyInstallments(startYearOf(academicYear.label)))
     }
@@ -233,6 +335,15 @@ export function CreateFeeDialog({
                 <input {...register('dueDayOfMonth')} inputMode="numeric" className={cn(INPUT, 'mt-1')} />
                 <FieldError message={errors.dueDayOfMonth?.message} />
               </label>
+              {billing?.billingStartMonth && billing.billingEndMonth && (
+                <p className="sm:col-span-2 text-[11px] text-zinc-500">
+                  Une échéance par mois, de {formatMonthYear(billing.billingStartMonth)} à{' '}
+                  {formatMonthYear(billing.billingEndMonth)} ({billing.billingMonthCount} mois).{' '}
+                  <Link href="/admin/settings" className="text-emerald-700 hover:underline">
+                    Modifier le calendrier
+                  </Link>
+                </p>
+              )}
             </div>
           )}
 
@@ -326,19 +437,68 @@ export function CreateFeeDialog({
             <FieldError message={errors.scopeIds?.message} />
           </fieldset>
 
-          <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-zinc-500">Catégories d’élèves (facultatif)</legend>
-            <p className="text-[11px] text-zinc-400">
-              Sans choix : tous les élèves du périmètre. Pour un prix différent par catégorie (ex. enfant du personnel),
-              créez le frais une fois par catégorie : la même ligne est réutilisée.
+          {categoriesQuery.isError && (
+            <p className="text-[11px] text-red-600">
+              Catégories indisponibles : {getApiErrorMessage(categoriesQuery.error)}
             </p>
-            {categoriesQuery.isError ? (
-              <p className="text-[11px] text-red-600">
-                Catégories indisponibles : {getApiErrorMessage(categoriesQuery.error)}
-              </p>
+          )}
+
+          {showCategories && (
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-zinc-500">Prix selon la catégorie d’élève</legend>
+            <div className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1">
+              {([
+                ['SAME', 'Même prix pour tous'],
+                ['BY_CATEGORY', 'Prix par catégorie'],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => changePriceMode(mode)}
+                  disabled={mode === 'BY_CATEGORY' && values.scheduleType === 'INSTALLMENT'}
+                  aria-pressed={values.priceMode === mode}
+                  className={cn(
+                    'rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40',
+                    values.priceMode === mode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {values.scheduleType === 'INSTALLMENT' && (
+              <p className="text-[11px] text-zinc-400">Prix par catégorie : frais unique ou mensuel uniquement.</p>
+            )}
+
+            {values.priceMode === 'BY_CATEGORY' && values.scheduleType !== 'INSTALLMENT' ? (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-zinc-400">
+                  Le montant saisi plus haut est le prix Standard. Catégorie laissée vide = prix Standard.
+                </p>
+                {(values.categoryPrices ?? []).map((price, index) => {
+                  const cat = extraCategories.find((c) => c.code === price.code)
+                  return (
+                    <label key={price.code} className="grid grid-cols-[1fr_9rem] items-center gap-2 text-xs text-zinc-700">
+                      <span className="truncate">{cat?.name ?? price.code}</span>
+                      <input
+                        {...register(`categoryPrices.${index}.amount`)}
+                        inputMode="decimal"
+                        placeholder={values.amount ? `${values.amount} (Standard)` : 'Prix Standard'}
+                        aria-label={`Prix pour ${cat?.name ?? price.code}`}
+                        className={INPUT}
+                      />
+                    </label>
+                  )
+                })}
+                <FieldError message={errors.categoryPrices?.message ?? errors.categoryPrices?.root?.message} />
+              </div>
             ) : (
+              <>
+              <p className="text-[11px] text-zinc-400">
+                Limiter à certaines catégories (facultatif). Sans choix : tous les élèves du périmètre paient.
+              </p>
               <div className="flex flex-wrap gap-1.5">
-                {(categoriesQuery.data ?? []).map((cat) => (
+                {extraCategories.concat((categoriesQuery.data ?? []).filter((c) => c.code === 'STANDARD')).map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
@@ -355,9 +515,11 @@ export function CreateFeeDialog({
                   </button>
                 ))}
               </div>
+              </>
             )}
             <FieldError message={errors.studentCategories?.message} />
           </fieldset>
+          )}
 
           <label className="flex items-start gap-2 text-xs text-zinc-700">
             <input type="checkbox" {...register('generateObligations')} className="mt-0.5" />
@@ -368,7 +530,22 @@ export function CreateFeeDialog({
           </label>
 
           <div className="rounded-xl border border-zinc-100 bg-zinc-50/70 p-3">
-            <p className="text-xs font-semibold text-zinc-700 mb-1.5">Aperçu : {preview.length} échéance(s)</p>
+            <div className="flex items-center justify-between mb-1.5">
+              <p className="text-xs font-semibold text-zinc-700">Aperçu avant création</p>
+              {previewPayload && serverPreview.isFetching && <Loader2 size={12} className="animate-spin text-zinc-400" />}
+            </div>
+            {matrix && currency ? (
+              <FeePreviewTable matrix={matrix} currency={currency} />
+            ) : (
+            <>
+            {previewPayload && serverPreview.isError && (
+              <p className="mb-1.5 text-[11px] text-red-600">{getApiErrorMessage(serverPreview.error)}</p>
+            )}
+            {!previewPayload && (
+              <p className="mb-1.5 text-[11px] text-zinc-400">
+                Complétez le formulaire pour voir qui paie combien et le nombre d’élèves concernés.
+              </p>
+            )}
             <ul className="space-y-1">
               {preview.map((line, i) => (
                 <li key={i} className="flex justify-between gap-3 text-xs text-zinc-600">
@@ -379,6 +556,8 @@ export function CreateFeeDialog({
                 </li>
               ))}
             </ul>
+            </>
+            )}
           </div>
 
           {serverError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{serverError}</p>}
@@ -397,7 +576,11 @@ export function CreateFeeDialog({
               className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium disabled:opacity-50"
             >
               {createFee.isPending && <Loader2 size={14} className="animate-spin" />}
-              {createFee.isPending ? 'Création…' : 'Créer le frais'}
+              {createFee.isPending
+                ? 'Création…'
+                : values.generateObligations && matrix
+                  ? `Créer et facturer ${matrix.totals.students} élève(s)`
+                  : 'Créer le frais'}
             </button>
           </div>
         </form>

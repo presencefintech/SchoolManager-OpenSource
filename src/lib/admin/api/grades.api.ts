@@ -1,3 +1,4 @@
+import type { GradeEntrySource } from '@/lib/grades/locked-override'
 import { apiClient } from '@/lib/api/client'
 import type {
   AcademicTermStatus,
@@ -71,10 +72,27 @@ export type AdminAcademicTermPeriod = {
   examWeight?: number | string | null
 }
 
+export type LockedOverrideAccess = {
+  userId: number
+  name: string | null
+  role: string
+  /** Ce que le rôle donne sans réglage. */
+  byRole: boolean
+  /** Réglage individuel : true = accordée, false = retirée, null = défaut du rôle. */
+  grant: boolean | null
+  effective: boolean
+  reason: string | null
+  updatedAt: string | null
+}
+
 export type GradeAuditLogItem = {
   id: number
   createdAt: string
   reason: string | null
+  /** Canal de la saisie (absent sur un serveur plus ancien). */
+  source?: GradeEntrySource
+  /** Écriture en période verrouillée (dérogation). */
+  lockedOverride?: boolean
   previousScore: number | null
   newScore: number | null
   previousIsAbsent: boolean | null
@@ -268,6 +286,16 @@ export const adminGradesApi = {
       })
       .then((r) => String(r.data)),
 
+  /** Dérogation en période verrouillée : la direction, avec défaut du rôle et réglage individuel. */
+  lockedOverride: () =>
+    apiClient.get('/admin/grades/locked-override').then((r) => unwrap<LockedOverrideAccess[]>(r.data)),
+
+  /** Accorder (true), retirer (false) ou remettre au défaut du rôle (null). */
+  setLockedOverride: (userId: number, body: { grant: boolean | null; reason?: string | null }) =>
+    apiClient
+      .put(`/admin/grades/locked-override/${userId}`, body)
+      .then((r) => unwrap<LockedOverrideAccess>(r.data)),
+
   listAuditLogs: (params?: {
     classId?: number
     subjectId?: number
@@ -277,6 +305,8 @@ export const adminGradesApi = {
     evaluationId?: number
     from?: string
     to?: string
+    source?: GradeEntrySource
+    lockedOverride?: boolean
     page?: number
     limit?: number
   }) =>

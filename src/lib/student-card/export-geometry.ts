@@ -62,3 +62,29 @@ export function sanitizePrintDocumentTitle(schoolName: string): string {
 
 /** Délai max avant fermeture fenêtre d’impression (dialogue utilisateur). */
 export const PRINT_WINDOW_FALLBACK_MS = 120_000
+
+export type ImageCrop = {
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+}
+
+/**
+ * Zone source d'un recadrage « cover » calé en haut (équivalent `object-position: center top`),
+ * pour garder le visage : html2canvas ignore `object-fit` et étirerait la photo.
+ */
+export function computeTopAnchoredCoverCrop(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+): ImageCrop | null {
+  if (sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) return null
+
+  if (sourceWidth * targetHeight > sourceHeight * targetWidth) {
+    const sw = (sourceHeight * targetWidth) / targetHeight
+    return { sx: (sourceWidth - sw) / 2, sy: 0, sw, sh: sourceHeight }
+  }
+  return { sx: 0, sy: 0, sw: sourceWidth, sh: (sourceWidth * targetHeight) / targetWidth }
+}

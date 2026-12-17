@@ -2,15 +2,17 @@
 
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Calendar, CheckCheck, Search, Users } from 'lucide-react'
+import { Calendar, CheckCheck, Printer, Search, Users } from 'lucide-react'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 import { staffAttendanceApi, staffAttendanceKeys } from '@/lib/admin/api/staff-attendance.api'
 import type { StaffDayStatus } from '@/types/staff-attendance'
 import { STAFF_DAY_STATUS_LABEL, STAFF_DAY_STATUS_STYLE, formatInstantHHMM, todayDateValue } from '@/lib/admin/staff-attendance.utils'
+import { openStaffDaySheetPrint } from '@/lib/admin/staff-attendance-print'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StaffDayStatusBadge } from './StaffDayStatusBadge'
+import { StaffDayStatusDonut } from './charts'
 
 const COUNT_TILES: StaffDayStatus[] = ['PRESENT', 'LATE', 'ABSENT', 'ON_LEAVE', 'ON_MISSION', 'REST', 'EXPECTED']
 
@@ -88,6 +90,14 @@ export function DayBoardPanel({ onOpenCalendar }: { onOpenCalendar: (staffId: nu
           </div>
           <button
             type="button"
+            onClick={() => day && openStaffDaySheetPrint(day)}
+            disabled={!day || day.staff.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium border border-zinc-200 text-zinc-700 rounded-xl hover:bg-zinc-50 disabled:text-zinc-300"
+          >
+            <Printer size={14} /> Imprimer
+          </button>
+          <button
+            type="button"
             onClick={() => { setBulkOpen(true); setBulkError('') }}
             disabled={toMark.length === 0}
             title={toMark.length === 0 ? 'Tout le monde a déjà un statut pour ce jour' : undefined}
@@ -103,15 +113,20 @@ export function DayBoardPanel({ onOpenCalendar }: { onOpenCalendar: (staffId: nu
           {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-16" />)}
         </div>
       ) : day ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-          {COUNT_TILES.map((status) => (
-            <div key={status} className="bg-white rounded-2xl border border-zinc-100 px-4 py-3 shadow-sm">
-              <p className={cn('text-[11px] font-medium rounded-full inline-block px-2 py-0.5', STAFF_DAY_STATUS_STYLE[status])}>
-                {STAFF_DAY_STATUS_LABEL[status]}
-              </p>
-              <p className="text-xl font-bold text-zinc-900 leading-none tabular-nums mt-2">{day.counts[status] ?? 0}</p>
-            </div>
-          ))}
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
+          <div className="bg-white rounded-2xl border border-zinc-100 shadow-sm px-4 py-3 flex items-center justify-center">
+            <StaffDayStatusDonut counts={day.counts} />
+          </div>
+          <div className="lg:col-span-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {COUNT_TILES.map((status) => (
+              <div key={status} className="bg-white rounded-2xl border border-zinc-100 px-4 py-3 shadow-sm">
+                <p className={cn('text-[11px] font-medium rounded-full inline-block px-2 py-0.5', STAFF_DAY_STATUS_STYLE[status])}>
+                  {STAFF_DAY_STATUS_LABEL[status]}
+                </p>
+                <p className="text-xl font-bold text-zinc-900 leading-none tabular-nums mt-2">{day.counts[status] ?? 0}</p>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 

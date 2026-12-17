@@ -5,7 +5,8 @@ import { useParams } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 import { StudentFinanceDashboard } from '@/components/finance/student-dashboard/StudentFinanceDashboard'
 import { StudentCategoryCard } from '@/components/admin/students/student-category-card'
-import { StudentFeeCategoriesCard } from '@/components/admin/students/student-fee-categories-card'
+import { UnpricedAlert } from '@/components/admin/student-categories/category-alerts'
+import { useUnpricedStudents } from '@/lib/admin/student-categories/hooks'
 import { FinancePageHeader, FinancePageShell } from '@/components/finance/finance-page-shell'
 import { useGuichetDashboard, useStudentFinanceProfile } from '@/lib/hooks/use-finance'
 import { parseGuichetStudentIdentity } from '@/lib/finance/guichet-student.utils'
@@ -21,6 +22,9 @@ export default function StudentFinancePage() {
     Number.isFinite(studentId) && studentId > 0 ? studentId : 0,
   )
   const identity = parseGuichetStudentIdentity(profile, studentId)
+  // Catégorie sans tarif dans la classe : alerte avant encaissement, sans blocage.
+  const { index: unpricedIndex } = useUnpricedStudents(Number.isFinite(studentId) && studentId > 0)
+  const unpricedEntry = unpricedIndex.get(studentId)
 
   if (!Number.isFinite(studentId) || studentId <= 0) {
     return (
@@ -68,7 +72,7 @@ export default function StudentFinancePage() {
         }
       />
       <div className="space-y-5">
-        <StudentFeeCategoriesCard studentId={studentId} sessionId={academicSessionId ?? undefined} />
+        {unpricedEntry && <UnpricedAlert entry={unpricedEntry} context="caisse" studentId={studentId} />}
         <StudentCategoryCard
           studentId={studentId}
           currentCategory={identity.studentCategory}

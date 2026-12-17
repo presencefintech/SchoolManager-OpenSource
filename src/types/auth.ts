@@ -87,6 +87,7 @@ const IT_ALLOWED_PREFIXES = [
   '/admin/classes',
   '/admin/import',
   '/admin/schedule',
+  '/admin/calendar',
   '/admin/presences',
   '/admin/invitations',
   '/admin/announcements',
@@ -98,19 +99,31 @@ const IT_ALLOWED_PREFIXES = [
 ]
 const FINANCE_ALLOWED_PREFIXES = ['/finances']
 /** Préfet (DIRECTOR) : portail direction + délibérations admin. */
-const DIRECTOR_ALLOWED_PREFIXES = ['/director', '/admin/deliberations']
+/**
+ * Situation mensuelle : la direction (ADMIN, préfet) la lit, l'imprime et clôture le mois ;
+ * le promoteur la lit (la clôture lui est refusée par le serveur).
+ */
+const MONTHLY_REPORT_PATH = '/finances/rapports/situation-mensuelle'
+const DIRECTOR_ALLOWED_PREFIXES = ['/director', '/admin/deliberations', MONTHLY_REPORT_PATH]
 
 /** Préfixes d’URL autorisés par rôle (IT = sous-ensemble admin guichet). */
 export const ROLE_ALLOWED_PREFIXES: Record<UserRole, string[]> = {
   /** Module Dépenses : porté par l'espace Finance (/finances/depenses), ouvert à l'Admin en lecture/gestion. */
-  ADMIN: ['/admin', '/finances/depenses'],
+  ADMIN: [
+    '/admin',
+    '/finances/depenses',
+    '/finances/decaissements',
+    '/finances/avances',
+    '/finances/controles-caisse',
+    MONTHLY_REPORT_PATH,
+  ],
   SUPER_ADMIN: ['/super-admin'],
   FINANCE: FINANCE_ALLOWED_PREFIXES,
   DIRECTOR: DIRECTOR_ALLOWED_PREFIXES,
   TEACHER: ['/teacher'],
   PARENT: ['/parent'],
-  PROMOTER: ['/admin'],
-  SUPER_ADMIN_NETWORK: ['/admin'],
+  PROMOTER: ['/admin', MONTHLY_REPORT_PATH],
+  SUPER_ADMIN_NETWORK: ['/admin', MONTHLY_REPORT_PATH],
   IT: IT_ALLOWED_PREFIXES,
   /**
    * Union exacte des trois métiers : chaque espace (caisse, guichet, direction) tel quel.

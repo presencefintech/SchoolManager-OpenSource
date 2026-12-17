@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { useEmpirePollingInterval } from '@/lib/realtime/empire-realtime-provider'
 import { presencesApi } from '@/lib/admin/api'
+import type { SecurityAlertsBulkResult } from '@/lib/admin/api/presences.api'
 import { getApiErrorMessage, getBackendMessage } from '@/lib/api/client'
 import { useToast } from '@/providers/toast-provider'
 import type { RecordPresencePayload, BulkPresencePayload, PresenceLiveFeedEntry, PresenceSecurityAlert } from '@/types/admin'
@@ -168,6 +169,40 @@ export function useValidateSecurityAlert() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'presences', 'alerts'] })
       qc.invalidateQueries({ queryKey: ['admin', 'presences'] })
+    },
+  })
+}
+
+/**
+ * Lots de 25 : chaque validation envoie un SMS au parent, un lot reste bien
+ * en dessous du délai d'attente HTTP (30 s) même avec un fournisseur SMS lent.
+ */
+const SECURITY_ALERTS_BULK_CHUNK = 25
+
+/** Centre fraude — valide une sélection d'alertes (ou toutes), par lots successifs. */
+export function useValidateSecurityAlertsBulk() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (eventIds: number[]): Promise<SecurityAlertsBulkResult> => {
+      const total: SecurityAlertsBulkResult = { validated: [], failed: [] }
+      for (let i = 0; i < eventIds.length; i += SECURITY_ALERTS_BULK_CHUNK) {
+        const chunk = eventIds.slice(i, i + SECURITY_ALERTS_BULK_CHUNK)
+        try {
+          const res = await presencesApi.validateSecurityAlertsBulk(chunk)
+          total.validated.push(...res.validated)
+          total.failed.push(...res.failed)
+        } catch (err) {
+          // Lot entier en échec (réseau…) : on continue avec les suivants.
+          const reason = getApiErrorMessage(err)
+          total.failed.push(...chunk.map((eventId) => ({ eventId, reason })))
+        }
+      }
+      return total
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'presences', 'alerts'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'presences'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'stats'] })
     },
   })
 }

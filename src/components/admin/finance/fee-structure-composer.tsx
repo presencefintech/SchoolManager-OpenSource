@@ -9,6 +9,7 @@ import type {
 } from '@/types/admin'
 import { formatMoney } from '@/lib/finance/currency'
 import { usePreviewFeeStructure } from '@/lib/hooks/use-admin'
+import { FINANCE_BTN_SECONDARY, FINANCE_CARD, FinanceSectionHeader } from './finance-ui'
 
 const BILLING_PERIOD_LABELS: Record<FeeBillingPeriod, string> = {
   ONE_TIME: 'Ponctuel',
@@ -70,26 +71,20 @@ export function FeeStructureComposer({
   const isMonthly = selectedCategory?.billingPeriod === 'MONTHLY'
 
   return (
-    <div id="fee-structure-form" className="bg-white rounded-2xl border border-zinc-100 shadow-sm overflow-hidden">
-      <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-zinc-900">
-            {editingFeeId != null ? `Modifier le barème #${editingFeeId}` : 'Nouveau barème'}
-          </h3>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Un barème = un montant pour une catégorie, sur toute l’école ou une classe.
-          </p>
-        </div>
-        {editingFeeId != null && (
-          <button
-            type="button"
-            onClick={onCancelEdit}
-            className="text-xs font-medium text-zinc-500 hover:text-zinc-800"
-          >
-            Annuler l&apos;édition
-          </button>
-        )}
-      </div>
+    <div id="fee-structure-form" className={`${FINANCE_CARD} overflow-hidden`}>
+      <FinanceSectionHeader
+        icon={editingFeeId != null ? Pencil : Plus}
+        tone={editingFeeId != null ? 'amber' : 'emerald'}
+        title={editingFeeId != null ? `Modifier le barème #${editingFeeId}` : 'Nouveau barème'}
+        subtitle="Un barème = un montant pour une catégorie, sur toute l’école ou une classe."
+        action={
+          editingFeeId != null ? (
+            <button type="button" onClick={onCancelEdit} className={FINANCE_BTN_SECONDARY}>
+              Annuler l&apos;édition
+            </button>
+          ) : undefined
+        }
+      />
 
       {success && (
         <div className="mx-5 mt-4 flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2">

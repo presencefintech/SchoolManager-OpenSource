@@ -51,5 +51,6 @@ jobs:
           node-version: 20
 
       # Échoue si une dépendance livrée en production a une faille haute ou critique
+      # non listée dans les exceptions justifiées de scripts/audit-prod.mjs
       - name: Audit des dépendances
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/audit-prod.mjs

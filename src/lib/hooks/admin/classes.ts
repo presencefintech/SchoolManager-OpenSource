@@ -86,6 +86,44 @@ export function useClassAudit(id: number, enabled = true) {
   })
 }
 
+// ── Fusion de classes (ADMIN) ──────────────────────────────────────
+
+export function useClassMergeCandidates(sectionId?: number, optionId?: number, academicYear?: string | null) {
+  return useQuery({
+    queryKey: ['admin', 'classes', 'merge-candidates', sectionId, optionId, academicYear],
+    queryFn: () => classesApi.mergeCandidates({ sectionId: sectionId as number, optionId: optionId as number, academicYear }),
+    enabled: !!getAuthToken() && !!sectionId && !!optionId,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Toujours recalculé à l'ouverture : l'empreinte doit refléter l'état présent. */
+export function useClassMergePreview(sourceId: number, targetId: number | null) {
+  return useQuery({
+    queryKey: ['admin', 'classes', 'merge-preview', sourceId, targetId],
+    queryFn: () => classesApi.mergePreview(sourceId, targetId as number),
+    enabled: !!getAuthToken() && !!sourceId && !!targetId,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useMergeClass() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ sourceId, targetId, previewHash }: { sourceId: number; targetId: number; previewHash: string }) =>
+      classesApi.merge(sourceId, { targetId, previewHash }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'classes'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'structure'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'enrollments'] })
+    },
+  })
+}
+
 export function useCreateClass() {
   const qc = useQueryClient()
   return useMutation({

@@ -2,10 +2,24 @@ import QRCode from 'qrcode'
 import type { StudentCardData } from '@/types/student-card'
 import { resolveCardQrPayload } from './utils'
 import { validateQrPayload } from './validate-qr'
+import { directPhotoUrl, normalizeAssetUrl } from './asset-url'
+
+/** QR vectoriel : aucune image à décoder, donc rien à tronquer à l'affichage ni à l'export. */
+export interface QrVector {
+  /** Côté en modules, marge de silence comprise */
+  size: number
+  /** Suites horizontales de modules foncés */
+  runs: Array<{ x: number; y: number; width: number }>
+}
 
 export interface StudentCardAssets {
+  /** Source utilisable par le PDF (data-URL vérifiée, ou initiales) */
   photoSrc: string
-  qrDataUrl: string
+  /** Adresse d'origine, affichée comme sur le profil ; null si l'élève n'a pas de photo */
+  photoDisplaySrc: string | null
+  /** Photo renseignée mais impossible à préparer pour le PDF */
+  photoLoadFailed: boolean
+  qr: QrVector | null
   logoSrc: string | null
   qrScannable: boolean
   qrValidationReason?: string
@@ -45,23 +59,7 @@ export function createInitialsAvatarDataUrl(firstName: string, lastName: string)
   return canvas.toDataURL('image/png')
 }
 
-/** Résout une URL relative backend (/uploads/…) vers le proxy authentifié Next */
-export function normalizeAssetUrl(url: string): string {
-  if (url.startsWith('data:') || url.startsWith('blob:')) return url
-  // Photos du bucket privé : toujours via le proxy same-origin (évite CORS sur l'URL absolue du backend)
-  const storageIdx = url.indexOf('/api/v1/storage/o/')
-  if (storageIdx >= 0 && typeof window !== 'undefined') {
-    return `${window.location.origin}${url.slice(storageIdx)}`
-  }
-  if (/^https?:\/\//i.test(url)) return url
-  if (typeof window !== 'undefined' && url.startsWith('/uploads/')) {
-    return `${window.location.origin}/api${url}`
-  }
-  if (typeof window !== 'undefined' && url.startsWith('/')) {
-    return `${window.location.origin}${url}`
-  }
-  return url
-}
+export { normalizeAssetUrl, directPhotoUrl }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -72,66 +70,117 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-/** Charge une image distante ou blob en data-URL pour @react-pdf */
-export async function resolveImageDataUrl(
-  url: string | null | undefined,
-  fallback: () => string,
-): Promise<string> {
-  if (!url?.trim()) return fallback()
+const IMAGE_LOAD_TIMEOUT_MS = 15_000
 
+/** Charge et décode réellement l'image : un type « image/* » ne garantit pas un fichier lisible. */
+async function decodeImage(src: string, crossOrigin = false): Promise<HTMLImageElement | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const resolved = normalizeAssetUrl(url.trim())
-    if (resolved.startsWith('data:')) return resolved
+    const image = new Image()
+    if (crossOrigin) image.crossOrigin = 'anonymous'
+    image.src = src
+    await Promise.race([
+      image.decode(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('délai dépassé')), IMAGE_LOAD_TIMEOUT_MS)
+      }),
+    ])
+    return image.naturalWidth > 0 ? image : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Télécharge l'image en data-URL, seulement si le navigateur sait la décoder. */
+async function fetchDecodableDataUrl(url: string): Promise<string | null> {
+  try {
+    const resolved = normalizeAssetUrl(url)
+    if (resolved.startsWith('data:')) return (await decodeImage(resolved)) ? resolved : null
 
     let response = await fetch(resolved, { credentials: 'include' }).catch(() => null)
     // URL absolue cross-origin : CORS refuse credentials + wildcard → nouvel essai sans cookies
     if (!response?.ok) response = await fetch(resolved, { credentials: 'omit' })
-    if (!response.ok) return fallback()
+    if (!response.ok) return null
 
     const blob = await response.blob()
-    if (!blob.type.startsWith('image/')) return fallback()
-
-    return await blobToDataUrl(blob)
+    // Anciens fichiers parfois stockés avec un type générique : c'est le décodage qui tranche
+    const typed = blob.type.startsWith('image/') ? blob : new Blob([blob], { type: 'image/jpeg' })
+    const dataUrl = await blobToDataUrl(typed)
+    return (await decodeImage(dataUrl)) ? dataUrl : null
   } catch {
-    return fallback()
+    return null
   }
 }
 
-const QR_RENDER_PX = 280
-const QR_ERROR_LEVEL = 'H' as const
+/** Second chemin : l'adresse d'origine, chargée directement comme sur le profil. */
+async function loadDirectDataUrl(url: string): Promise<string | null> {
+  const direct = directPhotoUrl(url)
+  if (direct.startsWith('data:')) return null
+  const image = await decodeImage(direct, true)
+  if (!image) return null
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(image, 0, 0)
+    return canvas.toDataURL('image/jpeg', 0.92)
+  } catch {
+    return null
+  }
+}
 
-export async function generateQrDataUrl(payload: string): Promise<string> {
-  return QRCode.toDataURL(payload, {
-    errorCorrectionLevel: QR_ERROR_LEVEL,
-    margin: 2,
-    width: QR_RENDER_PX,
-    type: 'image/png',
-    color: { dark: '#1e1b4b', light: '#ffffff' },
-  })
+const QR_ERROR_LEVEL = 'H' as const
+const QR_MARGIN_MODULES = 2
+
+export function buildQrVector(payload: string): QrVector {
+  const { modules } = QRCode.create(payload, { errorCorrectionLevel: QR_ERROR_LEVEL })
+  const runs: QrVector['runs'] = []
+  for (let row = 0; row < modules.size; row += 1) {
+    let col = 0
+    while (col < modules.size) {
+      if (!modules.get(row, col)) {
+        col += 1
+        continue
+      }
+      const start = col
+      while (col < modules.size && modules.get(row, col)) col += 1
+      runs.push({ x: start + QR_MARGIN_MODULES, y: row + QR_MARGIN_MODULES, width: col - start })
+    }
+  }
+  return { size: modules.size + QR_MARGIN_MODULES * 2, runs }
 }
 
 /**
- * Prépare toutes les ressources bitmap avant rendu PDF.
- * Garantit que photo + QR sont chargés (pas de capture DOM fragile).
+ * Prépare la carte. Chaque ressource est vérifiée ici : une photo illisible sur un chemin
+ * reste récupérable par l'autre, et ne s'affiche jamais comme une icône d'image cassée.
  */
 export async function prepareStudentCardAssets(data: StudentCardData): Promise<StudentCardAssets> {
   const qrPayload = resolveCardQrPayload(data.studentId, data.matricule, data.qrPayload)
   const qrCheck = validateQrPayload(qrPayload)
-  const photoFallback = () => createInitialsAvatarDataUrl(data.firstName, data.lastName)
+  const photoUrl = data.photoUrl?.trim() || null
+  const logoUrl = data.schoolLogoUrl?.trim() || null
 
-  const [photoSrc, logoSrc, qrDataUrl] = await Promise.all([
-    resolveImageDataUrl(data.photoUrl, photoFallback),
-    data.schoolLogoUrl
-      ? resolveImageDataUrl(data.schoolLogoUrl, () => '')
+  const [exportPhoto, logoSrc] = await Promise.all([
+    photoUrl
+      ? fetchDecodableDataUrl(photoUrl).then((found) => found ?? loadDirectDataUrl(photoUrl))
       : Promise.resolve(null),
-    qrCheck.scannable ? generateQrDataUrl(qrPayload) : Promise.resolve(''),
+    logoUrl ? fetchDecodableDataUrl(logoUrl) : Promise.resolve(null),
   ])
+  const qr = qrCheck.scannable ? buildQrVector(qrPayload) : null
 
   return {
-    photoSrc: photoSrc || photoFallback(),
-    logoSrc: logoSrc && logoSrc.length > 50 ? logoSrc : null,
-    qrDataUrl,
-    qrScannable: qrCheck.scannable && qrDataUrl.length > 100,
+    photoSrc: exportPhoto ?? createInitialsAvatarDataUrl(data.firstName, data.lastName),
+    photoDisplaySrc: photoUrl ? directPhotoUrl(photoUrl) : null,
+    photoLoadFailed: Boolean(photoUrl) && !exportPhoto,
+    logoSrc,
+    qr,
+    qrScannable: qrCheck.scannable && qr !== null,
     qrValidationReason: qrCheck.reason,
   }
 }

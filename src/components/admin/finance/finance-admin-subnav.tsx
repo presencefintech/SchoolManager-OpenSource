@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { LayoutDashboard, CreditCard, FileText, RotateCcw, Clock,
   Fingerprint, Building2, Shield, QrCode, BarChart3, ClipboardCheck, Layers3, Smartphone, Network,
   PiggyBank, LifeBuoy, Wallet, Receipt,
+  Stamp, CalendarCheck, Eye,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -21,11 +22,15 @@ type FinanceAdminNavLink = {
 const LINKS: FinanceAdminNavLink[] = [
   { href: '/admin/finance', label: 'Tableau de bord', icon: LayoutDashboard, exact: true },
   { href: '/admin/finance/rapports', label: 'Rapports', icon: BarChart3, highlight: true },
+  { href: '/finances/rapports/situation-mensuelle', label: 'Situation mensuelle', icon: CalendarCheck },
   { href: '/admin/finance/frais-annuels-classes', label: 'Frais par classe', icon: Layers3, highlight: true },
   { href: '/admin/finance/factures', label: 'Factures & Frais', icon: FileText, highlight: true },
+  { href: '/admin/finance/vue-groupe', label: 'Vue groupe', icon: Eye },
+  { href: '/admin/finance/approbations', label: 'Approbations', icon: Stamp, highlight: true },
   { href: '/admin/finance/paiements', label: 'Paiements', icon: CreditCard },
   { href: '/admin/finance/controle', label: 'Contrôle', icon: ClipboardCheck, highlight: true },
   { href: '/admin/finance/budget', label: 'Budget', icon: PiggyBank, highlight: true },
+  { href: '/finances/decaissements', label: 'Demandes de dépense', icon: Receipt, highlight: true },
   { href: '/finances/depenses', label: 'Dépenses', icon: Receipt, highlight: true },
   { href: '/admin/finance/declarations', label: 'Déclarations SMS', icon: Smartphone },
   { href: '/admin/finance/remboursements', label: 'Remboursements', icon: RotateCcw },

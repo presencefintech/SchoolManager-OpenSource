@@ -21,7 +21,7 @@ const baseStudentSchema = {
   dateOfBirth: z.preprocess(
     (v) => (v === '' || v == null ? undefined : v),
     z.coerce
-      .date({ errorMap: () => ({ message: 'Date de naissance invalide' }) })
+      .date({ error: 'Date de naissance invalide' })
       .optional(),
   ),
   birthDate: z.string().optional(),
@@ -34,7 +34,7 @@ const adminEnrollmentExtensions = {
   matricule: StudentMatriculeSchema.optional(),
   fingerprintTemplate: z.string().min(100).optional(),
   fingerEmbedding: BiometricVectorSchema.optional(),
-  faceTemplate: z.record(z.any()).optional(),
+  faceTemplate: z.record(z.string(), z.any()).optional(),
   faceEmbedding: BiometricVectorSchema.optional(),
   livenessScore: z.number().min(0).max(1).optional(),
   sharpnessScore: z.number().min(0).optional(),

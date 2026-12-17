@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api/client'
-import type { ClassListItem, ClassDetail, ClassStats, ClassAuditEntry, CreateClassPayload, RolloverPayload } from '@/types/admin'
+import type { ClassListItem, ClassDetail, ClassStats, ClassAuditEntry, CreateClassPayload, RolloverPayload, ClassMergePlan, ClassMergeResult } from '@/types/admin'
 import { dedupeClassList } from '@/lib/academic/class-identity'
 
 // Note: ClassController utilise res.json(result) directement (sans ApiResponse wrapper).
@@ -87,6 +87,42 @@ export const classesApi = {
       params: { format: 'csv' },
       responseType: 'blob',
     }).then(r => r.data),
+
+  /**
+   * Classes actives d'une section/option, SANS dédoublonnage : la liste habituelle
+   * (`list`) masque justement les doublons qu'on veut pouvoir fusionner.
+   */
+  mergeCandidates: (params: { sectionId: number; optionId: number; academicYear?: string | null }) =>
+    apiClient.get('/admin/classes', {
+      params: {
+        limit: 100, isActive: true, sectionId: params.sectionId, optionId: params.optionId,
+        // Même année que la source (le serveur refuse une fusion entre années).
+        academicYear: params.academicYear || 'all',
+      },
+    }).then(r => {
+      const d = r.data
+      const raw: any[] = Array.isArray(d) ? d : d?.data ?? d?.classes ?? []
+      return raw.map(c => ({
+        ...c,
+        studentCount: c.studentCount ?? c._count?.students ?? 0,
+        capacity: c.capacity ?? c.maxStudents ?? undefined,
+        teacherName: c.teacherName ?? (c.teacher?.user ? `${c.teacher.user.firstName ?? ''} ${c.teacher.user.lastName ?? ''}`.trim() : undefined),
+        sectionId: c.sectionId ?? c.section?.id,
+        optionId: c.optionId ?? c.option?.id,
+        sectionName: c.section?.name ?? c.sectionName,
+        optionName: c.option?.name ?? c.optionName,
+      })) as ClassListItem[]
+    }),
+
+  /** Aperçu de fusion (lecture seule) : la classe `id` serait absorbée par `targetId`. */
+  mergePreview: (id: number, targetId: number) =>
+    apiClient.get(`/admin/classes/${id}/merge-preview`, { params: { targetId } })
+      .then(r => (r.data?.data ?? r.data) as ClassMergePlan),
+
+  /** Exécution : l'empreinte de l'aperçu confirmé est obligatoire (409 si périmé). */
+  merge: (id: number, payload: { targetId: number; previewHash: string }) =>
+    apiClient.post(`/admin/classes/${id}/merge`, payload, { timeout: 180_000 })
+      .then(r => (r.data?.data ?? r.data) as ClassMergeResult),
 
   getAudit: (id: number) =>
     apiClient.get(`/admin/classes/${id}/audit`).then(r => {

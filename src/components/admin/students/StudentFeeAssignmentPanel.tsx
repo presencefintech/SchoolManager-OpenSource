@@ -18,6 +18,9 @@ import { formatMoney, type FinanceCurrencyCode } from '@/lib/finance/currency'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { useToast } from '@/providers/toast-provider'
 import { cn } from '@/lib/utils'
+import {
+  PROFILE_BTN_PRIMARY, PROFILE_BTN_SECONDARY, PROFILE_CARD, PROFILE_INPUT, ProfileEmpty, ProfileIcon,
+} from './profile-ui'
 import type {
   CreateStudentFeeAssignmentPayload,
   FeeWaiverOutcome,
@@ -219,22 +222,22 @@ export function StudentFeeAssignmentPanel({
   }
 
   return (
-    <section className={cn('rounded-xl border border-zinc-200/80 bg-white', className)}>
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Tag size={14} className="text-zinc-400" />
-          <div>
+    <section className={cn(PROFILE_CARD, 'overflow-hidden', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-5 py-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <ProfileIcon icon={Tag} tone="violet" />
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold text-zinc-900">Attribution des frais</h3>
-            <p className="text-[11px] text-zinc-400">
-              Amont · barèmes optionnels, montants custom, exonérations
+            <p className="text-xs text-zinc-500">
+              Barèmes optionnels, montants personnalisés, exonérations
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[11px] text-zinc-500 cursor-pointer">
+          <label className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-zinc-600 cursor-pointer hover:bg-zinc-50">
             <input
               type="checkbox"
-              className="rounded border-zinc-300"
+              className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
               checked={includeRevoked}
               onChange={(e) => setIncludeRevoked(e.target.checked)}
             />
@@ -251,7 +254,7 @@ export function StudentFeeAssignmentPanel({
                 setOpen(true)
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+            className={open ? PROFILE_BTN_SECONDARY : PROFILE_BTN_PRIMARY}
           >
             {open ? <X size={12} /> : <Plus size={12} />}
             {open ? 'Fermer' : 'Attribuer'}
@@ -260,27 +263,27 @@ export function StudentFeeAssignmentPanel({
       </div>
 
       {open && (
-        <div className="space-y-3 border-b border-zinc-100 bg-zinc-50/60 px-4 py-4">
+        <div className="space-y-4 border-b border-zinc-100 bg-zinc-50/60 px-5 py-5">
           {editingId != null && (
             <p className="text-[11px] font-medium text-amber-800">
               Amendment attribution #{editingId}
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs text-zinc-600">
+            <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
               Type
               <select
                 value={type}
                 disabled={editingId != null}
                 onChange={(e) => setType(e.target.value as StudentFeeAssignmentType)}
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm disabled:opacity-60"
+                className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
               >
                 <option value="ASSIGN">Attribuer (frais optionnel / hors classe)</option>
                 {!hideAmounts && <option value="OVERRIDE">Montant personnalisé</option>}
                 <option value="EXEMPT">Exonérer</option>
               </select>
             </label>
-            <label className="block text-xs text-zinc-600">
+            <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
               Barème
               <select
                 value={feeStructureId}
@@ -288,7 +291,7 @@ export function StudentFeeAssignmentPanel({
                 onChange={(e) =>
                   setFeeStructureId(e.target.value ? Number(e.target.value) : '')
                 }
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm disabled:opacity-60"
+                className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
               >
                 <option value="">Choisir…</option>
                 {structures.map((s) => {
@@ -307,7 +310,7 @@ export function StudentFeeAssignmentPanel({
 
           {!hideAmounts && (type === 'OVERRIDE' || type === 'ASSIGN' || editingId != null) && type !== 'EXEMPT' && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-zinc-600">
+              <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
                 Montant custom
                 <input
                   type="number"
@@ -315,12 +318,12 @@ export function StudentFeeAssignmentPanel({
                   step="0.01"
                   value={amountOverride}
                   onChange={(e) => setAmountOverride(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
+                  className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
                   placeholder="Laisser vide = catalogue"
                 />
               </label>
               {(type === 'OVERRIDE' || editingId != null) && (
-                <label className="block text-xs text-zinc-600">
+                <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
                   Réduction %
                   <input
                     type="number"
@@ -329,7 +332,7 @@ export function StudentFeeAssignmentPanel({
                     step="0.01"
                     value={percentOverride}
                     onChange={(e) => setPercentOverride(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
+                    className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
                     placeholder="ex. 50"
                   />
                 </label>
@@ -338,38 +341,38 @@ export function StudentFeeAssignmentPanel({
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs text-zinc-600">
+            <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
               Valide du
               <input
                 type="date"
                 value={validFrom}
                 onChange={(e) => setValidFrom(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
+                className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
               />
             </label>
-            <label className="block text-xs text-zinc-600">
+            <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
               Valide jusqu&apos;au
               <input
                 type="date"
                 value={validTo}
                 onChange={(e) => setValidTo(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
+                className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
               />
             </label>
           </div>
 
-          <label className="block text-xs text-zinc-600">
+          <label className="block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
             Motif (audit)
             <input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
+              className={cn(PROFILE_INPUT, 'mt-1.5 normal-case tracking-normal')}
               placeholder="ex. Bourse 50% — décision direction"
             />
           </label>
 
           {!isPromoter && (type === 'EXEMPT' || type === 'OVERRIDE' || editingId != null) && (
-            <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+            <p className="flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-100">
               <Hourglass size={12} className="mt-0.5 shrink-0" />
               Une exonération, un montant réduit ou une remise prolongée est transmis au Promoteur.
               L’élève doit le montant plein jusqu’à sa validation.
@@ -380,7 +383,7 @@ export function StudentFeeAssignmentPanel({
             type="button"
             disabled={saving}
             onClick={() => void handleSubmit()}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+            className={PROFILE_BTN_PRIMARY}
           >
             {saving && <Loader2 size={12} className="animate-spin" />}
             {editingId != null ? 'Enregistrer l’amendment' : 'Enregistrer l’attribution'}
@@ -389,7 +392,7 @@ export function StudentFeeAssignmentPanel({
       )}
 
       {pendingWaivers.length > 0 && (
-        <div className="space-y-2 border-b border-amber-100 bg-amber-50/50 px-4 py-3">
+        <div className="space-y-2 border-b border-amber-100 bg-amber-50/50 px-5 py-4">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800">
             <Hourglass size={12} />
             En attente du Promoteur ({pendingWaivers.length})
@@ -400,20 +403,24 @@ export function StudentFeeAssignmentPanel({
         </div>
       )}
       {pendingWaiversQuery.isError && (
-        <p className="border-b border-zinc-100 px-4 py-2 text-[11px] text-red-600">
+        <p className="border-b border-red-100 bg-red-50 px-5 py-2.5 text-xs text-red-700">
           Impossible de charger les remises en attente : {getApiErrorMessage(pendingWaiversQuery.error)}
         </p>
       )}
 
-      <div className="divide-y divide-zinc-50">
+      <div className="divide-y divide-zinc-100">
         {assignmentsQuery.isLoading ? (
-          <div className="flex items-center gap-2 px-4 py-6 text-xs text-zinc-400">
-            <Loader2 size={14} className="animate-spin" /> Chargement…
+          <div className="space-y-2 p-5">
+            {[0, 1].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-zinc-100" />)}
           </div>
         ) : active.length === 0 && (!includeRevoked || revoked.length === 0) ? (
-          <p className="px-4 py-6 text-center text-xs text-zinc-400">
-            Aucune attribution spécifique — barèmes automatiques de la classe uniquement.
-          </p>
+          <div className="p-5">
+            <ProfileEmpty
+              icon={Tag}
+              message="Aucune attribution spécifique"
+              hint="L’élève suit les barèmes automatiques de sa classe."
+            />
+          </div>
         ) : (
           <>
             {active.map((a) => (
@@ -455,14 +462,14 @@ function AssignmentRow({
   return (
     <div
       className={cn(
-        'flex items-start justify-between gap-3 px-4 py-3',
+        'flex items-start justify-between gap-3 px-5 py-3.5 hover:bg-zinc-50/50',
         revoked && 'bg-zinc-50/80 opacity-70',
       )}
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={cn('rounded-full px-2 py-0.5 text-[10px] font-medium', TYPE_CLASS[a.type])}
+            className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ring-black/5', TYPE_CLASS[a.type])}
           >
             {TYPE_LABEL[a.type]}
           </span>
@@ -494,7 +501,7 @@ function AssignmentRow({
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50"
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50"
               title="Modifier"
             >
               <Pencil size={12} />
@@ -506,7 +513,7 @@ function AssignmentRow({
               type="button"
               disabled={revoking}
               onClick={onRevoke}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50"
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50"
               title="Révoquer"
             >
               <ShieldOff size={12} />

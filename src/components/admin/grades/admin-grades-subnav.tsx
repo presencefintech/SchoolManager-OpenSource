@@ -8,6 +8,7 @@ const TABS = [
   { href: '/admin/grades/overview', label: 'Vue d’ensemble' },
   { href: '/admin/grades/gradebook', label: 'Cahier de notes' },
   { href: '/admin/grades/periods', label: 'Périodes' },
+  { href: '/admin/grades/derogations', label: 'Dérogations' },
   { href: '/admin/deliberations', label: 'Délibérations' },
   { href: '/admin/academic-audit', label: 'Journal d’audit' },
   { href: '/admin/grades/audit-logs', label: 'Audit notes' },

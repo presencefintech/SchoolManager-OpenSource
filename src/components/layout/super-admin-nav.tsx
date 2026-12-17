@@ -28,6 +28,9 @@ import {
   Users,
   ScrollText,
   Megaphone,
+  SlidersHorizontal,
+  Layers,
+  CalendarRange,
   Menu,
   X,
 } from 'lucide-react'
@@ -60,6 +63,8 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'Présence', href: '/super-admin/presence', icon: ScanLine },
       { label: 'Élèves', href: '/super-admin/students', icon: GraduationCap },
       { label: 'Classes', href: '/super-admin/classes', icon: BookOpen },
+      { label: 'Niveaux RDC', href: '/super-admin/referentiels/niveaux', icon: Layers },
+      { label: 'Structure de l’année', href: '/super-admin/referentiels/structure-annee', icon: CalendarRange },
     ],
   },
   {
@@ -86,6 +91,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { label: 'Journal d’audit', href: '/super-admin/audit-logs', icon: ScrollText },
       { label: 'Diffusion', href: '/super-admin/broadcast', icon: Megaphone },
       { label: 'Notifications', href: '/super-admin/notifications', icon: Bell },
+      { label: 'Envois', href: '/super-admin/envois', icon: SlidersHorizontal },
       { label: 'Outils SA', href: '/super-admin/outils', icon: Wrench },
       { label: 'Import', href: '/super-admin/import', icon: Upload },
     ],

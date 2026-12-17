@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    --pf-canvas: 248 250 252;
+    --pf-canvas: 248 250 250;
     --pf-surface: 255 255 255;
     --pf-surface-2: 241 245 249;
     --pf-fg: 15 23 42;

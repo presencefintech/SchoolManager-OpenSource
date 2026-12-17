@@ -63,7 +63,7 @@ export function FeeAttributionPanel({
   const monthlyStructureIds = useMemo(() => {
     const ids = new Set<number>()
     for (const line of selectableLines) {
-      if (line.billingPeriod === 'MONTHLY') ids.add(line.feeStructureId)
+      if (line.billingPeriod === 'MONTHLY' && line.feeStructureId != null) ids.add(line.feeStructureId)
     }
     return ids
   }, [selectableLines])

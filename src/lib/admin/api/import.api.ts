@@ -40,6 +40,8 @@ export interface StudentRowIssue {
   field: string
   message: string
   code: 'REQUIRED' | 'INVALID' | 'NOT_FOUND' | 'CONFLICT' | 'MISSING' | 'CHECK' | 'REMARK'
+  /** Valeur brute de la cellule en cause (catégorie inconnue) — backend #122. */
+  value?: string
 }
 
 export interface StudentFieldChange {
@@ -77,6 +79,8 @@ export interface StudentRowAnalysis {
     placeOfBirth: string | null
     phone: string | null
     className: string
+    /** Catégorie retenue (cellule du fichier ou catégorie par défaut) — null = tarif standard. */
+    studentCategory?: string | null
   }
   match: StudentDuplicateMatch | null
   allowedDecisions: StudentDecision[]
@@ -88,7 +92,13 @@ export interface StudentImportAnalysis {
   fileName: string
   fileHash: string
   columns: string[]
+  /** Code de la catégorie par défaut appliquée aux lignes sans catégorie. */
+  defaultStudentCategory?: string | null
+  /** false = école à tarif unique : ne rien afficher sur les catégories. */
+  studentCategoriesEnabled?: boolean
   rows: StudentRowAnalysis[]
+  /** Catégories du fichier inconnues de l'école, regroupées (backend #122 ; absent sur un serveur ancien). */
+  unknownStudentCategories?: Array<{ value: string; spellings: string[]; rows: number[] }>
   summary: {
     total: number
     green: number
@@ -118,6 +128,13 @@ export interface ImportPackResult {
   jobs: Array<{ jobId: string; type: string; totalRows: number; fileName: string }>
   skipped: string[]
   fileName: string
+}
+
+export interface StudentUploadOptions {
+  decisions: Record<number, StudentDecision>
+  fileHash: string
+  /** Catégorie appliquée aux lignes sans catégorie (facultatif — vide = tarif standard). */
+  defaultStudentCategory?: string | null
 }
 
 export const importApi = {
@@ -160,13 +177,16 @@ export const importApi = {
     type: ImportType,
     file: File,
     schoolId?: number,
-    studentOptions?: { decisions: Record<number, StudentDecision>; fileHash: string },
+    studentOptions?: StudentUploadOptions,
   ): Promise<{ jobId: string; type: ImportType; totalRows: number; fileName: string }> => {
     const fd = new FormData()
     fd.append('file', file)
     if (studentOptions) {
       fd.append('fileHash', studentOptions.fileHash)
       fd.append('decisions', JSON.stringify(studentOptions.decisions))
+      if (studentOptions.defaultStudentCategory) {
+        fd.append('defaultStudentCategory', studentOptions.defaultStudentCategory)
+      }
     }
     const r = await apiClient.post(`/admin/import/${type}`, fd, {
       params: schoolId ? { schoolId } : undefined,
@@ -188,9 +208,14 @@ export const importApi = {
     return { blob: res.data as Blob, filename }
   },
 
-  analyzeStudents: async (file: File, schoolId?: number): Promise<StudentImportAnalysis> => {
+  analyzeStudents: async (
+    file: File,
+    schoolId?: number,
+    defaultStudentCategory?: string | null,
+  ): Promise<StudentImportAnalysis> => {
     const fd = new FormData()
     fd.append('file', file)
+    if (defaultStudentCategory) fd.append('defaultStudentCategory', defaultStudentCategory)
     const r = await apiClient.post('/admin/import/analyze/students', fd, {
       params: schoolId ? { schoolId } : undefined,
       timeout: 180_000,

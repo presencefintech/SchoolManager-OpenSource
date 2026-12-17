@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { createElement } from 'react'
 import { OfficialBulletinView } from '@/components/bulletin/OfficialBulletinView'
 import type { StudentBulletinProps } from '@/types/official-bulletin'
+import { POPUP_BLOCKED_MESSAGE, openBlankWindow } from '@/lib/browser/open-window'
 
 function copyStyles(fromDoc: Document, toDoc: Document) {
   fromDoc.querySelectorAll('link[rel="stylesheet"], style').forEach((node) => {
@@ -12,12 +13,8 @@ function copyStyles(fromDoc: Document, toDoc: Document) {
 
 /** Impression / aperçu d’un bulletin EPST dans une fenêtre dédiée. */
 export function printOfficialBulletin(bulletin: StudentBulletinProps): void {
-  const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=1100')
-  if (!win) {
-    throw new Error(
-      'Impossible d’ouvrir la fenêtre d’impression. Autorisez les pop-ups pour ce site.',
-    )
-  }
+  const win = openBlankWindow('width=900,height=1100')
+  if (!win) throw new Error(POPUP_BLOCKED_MESSAGE)
 
   win.document.open()
   win.document.write(`<!DOCTYPE html>

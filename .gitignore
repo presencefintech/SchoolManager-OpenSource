@@ -19,3 +19,4 @@ public/swe-worker*.js.map
 
 # typescript
 *.tsbuildinfo
+.superpowers/

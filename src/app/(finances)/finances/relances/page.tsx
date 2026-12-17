@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { motion } from 'framer-motion'
 import {
   Bell, Activity, Save, Play, Eye, AlertTriangle, MessageCircle,
-  Percent, RefreshCw, Users,
+  Percent, RefreshCw, Users, HandCoins,
 } from 'lucide-react'
 import {
   useDebtReminderPolicy,
@@ -16,8 +16,10 @@ import {
   useRunLateFees,
 } from '@/lib/hooks/use-finance'
 import { FinancePageHeader, FinancePageShell, FinancePanel } from '@/components/finance/finance-page-shell'
+import { RelancesTabs } from '@/components/finance/promises/relances-tabs'
 import { fadeUp, stagger } from '@/lib/animations'
 import { getApiErrorMessage } from '@/lib/api/client'
+import { capWarningNote, createSendKeyHolder } from '@/lib/finance/reminder-send-key'
 import { useSchoolMoney } from '@/lib/finance/use-school-money'
 import {
   TONE_LABEL,
@@ -52,6 +54,16 @@ function StatusPill({ status }: { status: string }) {
   )
 }
 
+/** Bornes serveur : plafond 1 à 30 (ou aucun), promesse parent 1 à 60 jours, 1 à 10 promesses non tenues. */
+function promiseSettingsError(form: Partial<DebtReminderPolicy>): string | null {
+  const inRange = (v: number | null | undefined, min: number, max: number) =>
+    v == null || (Number.isInteger(v) && v >= min && v <= max)
+  if (!inRange(form.maxPer30Days, 1, 30)) return 'Plafond : de 1 à 30 relances par famille sur 30 jours.'
+  if (!inRange(form.promiseMaxDays, 1, 60)) return 'Délai d’une promesse parent : de 1 à 60 jours.'
+  if (!inRange(form.promiseMaxBroken, 1, 10)) return 'Promesses non tenues tolérées : de 1 à 10.'
+  return null
+}
+
 export default function RelancesPage() {
   const { format: formatMoney } = useSchoolMoney()
   const { data: policy, isLoading: loadingPolicy } = useDebtReminderPolicy()
@@ -59,6 +71,7 @@ export default function RelancesPage() {
   const { data: journal, isLoading: loadingJournal, refetch: refetchJournal } = useDebtReminderJournal({ limit: 40 })
   const updatePolicy = useUpdateDebtReminderPolicy()
   const trigger = useTriggerDebtReminders()
+  const [sendKey] = useState(() => createSendKeyHolder())
   const lateFees = useRunLateFees()
 
   const [form, setForm] = useState<Partial<DebtReminderPolicy>>({})
@@ -86,6 +99,11 @@ export default function RelancesPage() {
     setFeedback(null)
     try {
       const offsetsDays = parseOffsets(offsetsInput)
+      const capError = promiseSettingsError(form)
+      if (capError) {
+        setFeedback({ type: 'err', message: capError })
+        return
+      }
       if (!offsetsDays.some((day) => day >= 0)) {
         setFeedback({
           type: 'err',
@@ -106,6 +124,10 @@ export default function RelancesPage() {
         lateFeeEnabled: form.lateFeeEnabled,
         lateFeeAnnualRatePercent: Number(form.lateFeeAnnualRatePercent ?? 0),
         debtReminderWhatsAppEnabled: form.debtReminderWhatsAppEnabled,
+        // Absents d'un backend plus ancien : non envoyés, donc inchangés.
+        ...(form.maxPer30Days !== undefined ? { maxPer30Days: form.maxPer30Days } : {}),
+        ...(form.promiseMaxDays != null ? { promiseMaxDays: Number(form.promiseMaxDays) } : {}),
+        ...(form.promiseMaxBroken != null ? { promiseMaxBroken: Number(form.promiseMaxBroken) } : {}),
       })
       setFeedback({ type: 'ok', message: 'Politique enregistrée.' })
     } catch (e) {
@@ -132,11 +154,14 @@ export default function RelancesPage() {
     if (!window.confirm('Envoyer les relances dette maintenant ?')) return
     setFeedback(null)
     try {
-      const result = await trigger.mutateAsync({ dryRun: false })
+      // Erreur réseau : la clé est gardée, un nouvel essai ne relance pas les familles déjà servies.
+      const result = await trigger.mutateAsync({ dryRun: false, idempotencyKey: sendKey.take() })
+      sendKey.settle()
       setPreview(result)
+      const capNote = capWarningNote(result.capWarnings)
       setFeedback({
         type: 'ok',
-        message: `${result.queued} relance(s) mise(s) en file.`,
+        message: `${result.queued} relance(s) mise(s) en file.${capNote ? ` ${capNote}.` : ''}`,
       })
       void refetchJournal()
       void refetchHealth()
@@ -183,6 +208,8 @@ export default function RelancesPage() {
           </>
         }
       />
+
+      <RelancesTabs />
 
       {feedback && (
         <div
@@ -413,6 +440,82 @@ export default function RelancesPage() {
                       placeholder="7"
                     />
                   </div>
+                </div>
+
+                <div className="rounded-xl border border-zinc-100 bg-zinc-50/80 p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-2 text-sm font-medium text-zinc-700">
+                      <HandCoins size={14} className="text-violet-600" />
+                      Plafond et promesses
+                    </p>
+                    <Link href="/finances/relances/promesses" className="text-xs font-medium text-violet-700 hover:underline">
+                      Voir les promesses
+                    </Link>
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                        Relances max par famille / 30 j
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        disabled={form.maxPer30Days === null}
+                        value={form.maxPer30Days ?? ''}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, maxPer30Days: e.target.value === '' ? undefined : Number(e.target.value) }))
+                        }
+                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm disabled:bg-zinc-100 disabled:text-zinc-400"
+                        placeholder="4"
+                      />
+                      <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                        <input
+                          type="checkbox"
+                          checked={form.maxPer30Days === null}
+                          onChange={(e) => setForm((f) => ({ ...f, maxPer30Days: e.target.checked ? null : 4 }))}
+                          className="rounded border-zinc-300"
+                        />
+                        Sans plafond
+                      </label>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                        Délai max d’une promesse parent (j)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={form.promiseMaxDays ?? ''}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, promiseMaxDays: e.target.value === '' ? undefined : Number(e.target.value) }))
+                        }
+                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
+                        placeholder="30"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-500 mb-1">
+                        Promesses non tenues tolérées (12 mois)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={form.promiseMaxBroken ?? ''}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, promiseMaxBroken: e.target.value === '' ? undefined : Number(e.target.value) }))
+                        }
+                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
+                        placeholder="2"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    Le plafond limite les relances automatiques ; la relance manuelle reste possible mais compte dans le plafond.
+                    Au-delà des promesses non tenues tolérées, le parent ne peut plus promettre depuis l’app sans dérogation du Gérant.
+                  </p>
                 </div>
 
                 <div className="rounded-xl border border-zinc-100 bg-zinc-50/80 p-3 space-y-3">

@@ -9,6 +9,8 @@ import { currentAcademicYear } from '@/components/admin/grades/grades-utils'
 import { AcademicTermStatusBadge } from '@/components/admin/grades/academic-term-status-badge'
 import { getApiErrorMessage } from '@/lib/api/client'
 import { useToast } from '@/providers/toast-provider'
+import { cn } from '@/lib/utils'
+import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsCard } from './settings-ui'
 import {
   TERM_LABELS,
   type AcademicTermStatus,
@@ -56,32 +58,28 @@ export function SchoolAcademicSettings() {
   })
 
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 p-5 shadow-sm space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-2">
-            <CalendarRange size={16} className="text-emerald-600" />
-            Année scolaire & trimestres
-          </h2>
-          <p className="text-xs text-zinc-500 mt-1">
-            Définit l’année en cours et l’état des périodes (saisie notes / bulletins).
-          </p>
-        </div>
+    <SettingsCard
+      icon={CalendarRange}
+      title="Année scolaire & trimestres"
+      description="Définit l’année en cours et l’état des périodes (saisie des notes, bulletins)."
+      bodyClassName="space-y-4"
+      action={
         <Link
           href="/admin/grades/periods"
-          className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800"
+          className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
         >
-          Vue complète <ExternalLink size={12} />
+          Vue complète <ExternalLink className="h-3.5 w-3.5" />
         </Link>
-      </div>
+      }
+    >
 
-      <label className="block text-sm max-w-xs">
-        <span className="mb-1 block text-xs text-zinc-500">Année scolaire</span>
+      <label className="block max-w-xs">
+        <span className={SETTINGS_LABEL}>Année scolaire</span>
         <input
           value={academicYear}
           onChange={(e) => setAcademicYear(e.target.value)}
           placeholder="2025-2026"
-          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          className={cn(SETTINGS_INPUT, 'font-mono tabular-nums')}
         />
       </label>
 
@@ -92,7 +90,7 @@ export function SchoolAcademicSettings() {
         <button
           type="button"
           onClick={() => void periodsQuery.refetch()}
-          className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-800"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
         >
           <RefreshCw size={12} className={periodsQuery.isFetching ? 'animate-spin' : ''} />
           Actualiser
@@ -105,7 +103,7 @@ export function SchoolAcademicSettings() {
           const canLock = row.status !== 'LOCKED'
           const canReopen = row.status === 'LOCKED' || row.status === 'SUBMITTED'
           return (
-            <div key={term} className="rounded-lg border border-zinc-100 bg-zinc-50/80 p-3 space-y-2">
+            <div key={term} className="space-y-2 rounded-xl border border-zinc-200/70 bg-white p-3.5 shadow-sm transition-shadow hover:shadow">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-zinc-800">{TERM_LABELS[term]}</p>
                 <AcademicTermStatusBadge status={row.status} />
@@ -119,9 +117,9 @@ export function SchoolAcademicSettings() {
                     type="button"
                     disabled={mutation.isPending}
                     onClick={() => mutation.mutate({ term, status: 'LOCKED' })}
-                    className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
                   >
-                    <Lock size={11} /> Verrouiller
+                    <Lock className="h-3.5 w-3.5" /> Verrouiller
                   </button>
                 )}
                 {canReopen && (
@@ -129,9 +127,9 @@ export function SchoolAcademicSettings() {
                     type="button"
                     disabled={mutation.isPending}
                     onClick={() => mutation.mutate({ term, status: 'DRAFT' })}
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-semibold text-zinc-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
                   >
-                    <Unlock size={11} /> Rouvrir
+                    <Unlock className="h-3.5 w-3.5" /> Rouvrir
                   </button>
                 )}
               </div>
@@ -139,6 +137,6 @@ export function SchoolAcademicSettings() {
           )
         })}
       </div>
-    </div>
+    </SettingsCard>
   )
 }

@@ -1,3 +1,5 @@
+import { openExternalUrl } from '@/lib/browser/open-window'
+
 /** Télécharge un blob comme fichier. */
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
@@ -21,9 +23,12 @@ export function pdfBase64ToBlob(base64: string): Blob {
  * un cadre 0×0 ne charge pas le PDF dans Chrome, et l’impression ne part jamais.
  * Si le dialogue ne s’ouvre pas, le fichier est téléchargé.
  */
-export async function printPdfBlob(blob: Blob): Promise<'printed' | 'opened' | 'downloaded'> {
+export async function printPdfBlob(
+  blob: Blob,
+  /** Nom du fichier si le navigateur refuse l'impression et télécharge à la place. */
+  filename = 'ticket-caisse.pdf',
+): Promise<'printed' | 'opened' | 'downloaded'> {
   const url = URL.createObjectURL(blob)
-  const filename = 'ticket-caisse.pdf'
 
   const saveFile = () => {
     const a = document.createElement('a')
@@ -68,7 +73,7 @@ export async function printPdfBlob(blob: Blob): Promise<'printed' | 'opened' | '
         win.print()
         finish('printed')
       } catch {
-        const popup = window.open(url, '_blank', 'noopener,noreferrer')
+        const popup = openExternalUrl(url)
         if (popup) {
           window.setTimeout(() => {
             try {

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodOutputResolver } from '@/lib/forms/zod-form-resolver'
 import { Loader2, X, Calendar, PauseCircle, UserPlus, GraduationCap } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -117,7 +117,7 @@ export function EnrollSessionDrawer({
     setValue,
     formState: { errors },
   } = useForm<EnrollSessionForm>({
-    resolver: zodResolver(enrollSessionSchema),
+    resolver: zodOutputResolver(enrollSessionSchema),
     defaultValues: {
       type: 'RE_ENROLLMENT',
       classId: defaultClassId ?? undefined,
@@ -371,7 +371,7 @@ export function RentreePackDrawer({
     setValue,
     formState: { errors },
   } = useForm<RentreePackForm>({
-    resolver: zodResolver(rentreePackSchema),
+    resolver: zodOutputResolver(rentreePackSchema),
     defaultValues: {
       type: 'RE_ENROLLMENT',
       collectDeposit: true,
@@ -680,7 +680,7 @@ export function MoratoriumDrawer({
     watch,
     formState: { errors },
   } = useForm<MoratoriumDrawerForm>({
-    resolver: zodResolver(moratoriumDrawerSchema),
+    resolver: zodOutputResolver(moratoriumDrawerSchema),
     defaultValues: { note: '', type: 'EXCEPTIONAL' },
   })
 

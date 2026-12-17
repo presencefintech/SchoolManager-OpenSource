@@ -55,7 +55,7 @@ export const SuperAdminSchema = {
     body: z.object({
       schoolId: z.number().int().positive(),
       format: z.enum(['pdf', 'excel', 'csv']),
-      filters: z.record(z.any()).optional(),
+      filters: z.record(z.string(), z.any()).optional(),
       columns: z.array(z.string()).min(1).optional(),
       role: z.string().optional(),
     })
@@ -191,7 +191,7 @@ export const SuperAdminSchema = {
       schoolId: z.number().int().positive(),
       fraudScore: z.number().min(0).max(100),
       reason: z.string().min(5),
-      metadata: z.record(z.any()).optional(),
+      metadata: z.record(z.string(), z.any()).optional(),
     })
   }),
 
@@ -207,7 +207,7 @@ export const SuperAdminSchema = {
     params: z.object({ studentId: idParam }),
     body: z.object({
       deviceId: z.string().min(1),
-      ipAddress: z.string().ip().optional(),
+      ipAddress: z.union([z.ipv4(), z.ipv6()]).optional(),
       gps: z.object({
         lat: z.number().min(-90).max(90),
         lng: z.number().min(-180).max(180),

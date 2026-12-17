@@ -63,12 +63,13 @@ function friendlyError(err: unknown): string {
     : 'Une erreur est survenue'
 }
 
-/** Premier accès d'un parent : numéro → OTP (WhatsApp/SMS) → code école + mot de passe. */
+/** Premier accès d'un parent : numéro → OTP (WhatsApp, SMS ou email) → code école + mot de passe. */
 export default function ActivateParentPage() {
   const router = useRouter()
   const [step, setStep] = useState<Step>('phone')
   const [phone, setPhone] = useState('')
   const [channel, setChannel] = useState<string | null>(null)
+  const [maskedEmail, setMaskedEmail] = useState<string | null>(null)
   const [otp, setOtp] = useState('')
   const [code, setCode] = useState('')
   const [firstName, setFirstName] = useState('')
@@ -85,8 +86,9 @@ export default function ActivateParentPage() {
     setError('')
     setBusy(true)
     try {
-      const res = await postJson<{ channel?: string }>('/request-activation-otp', { phone: normalizePhone(phone) })
+      const res = await postJson<{ channel?: string; maskedEmail?: string }>('/request-activation-otp', { phone: normalizePhone(phone) })
       setChannel(res?.channel ?? null)
+      setMaskedEmail(res?.maskedEmail ?? null)
       setStep('details')
     } catch (err) {
       setError(friendlyError(err))
@@ -158,7 +160,7 @@ export default function ActivateParentPage() {
                   placeholder="+243 8X XXX XXXX"
                   className={field}
                 />
-                <p className="mt-1 text-xs text-zinc-500">Format international avec l’indicatif : +243… (RDC), +33… (France). Un code de vérification vous sera envoyé par WhatsApp ou SMS.</p>
+                <p className="mt-1 text-xs text-zinc-500">Format international avec l’indicatif : +243… (RDC), +33… (France). Un code de vérification vous sera envoyé par WhatsApp, SMS ou, à défaut, par email.</p>
               </div>
               {error && (
                 <p role="alert" className="text-sm text-red-600">
@@ -172,7 +174,9 @@ export default function ActivateParentPage() {
           ) : (
             <form onSubmit={activate} className="space-y-4" noValidate>
               <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                Code envoyé {channel === 'whatsapp' ? 'par WhatsApp' : 'par SMS'} au {phone}.{' '}
+                {channel === 'email' && maskedEmail
+                  ? `Code envoyé par email à ${maskedEmail} (pensez à vérifier vos spams).`
+                  : `Code envoyé ${channel === 'whatsapp' ? 'par WhatsApp' : 'par SMS'} au ${phone}.`}{' '}
                 <button type="button" onClick={() => setStep('phone')} className="font-medium underline underline-offset-2">
                   Modifier
                 </button>

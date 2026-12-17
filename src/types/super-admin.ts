@@ -794,6 +794,7 @@ export interface StudentListItem {
   lastName: string
   matricule: string | null
   status: string
+  photoUrl?: string | null
   biometricStatus: string | null
   isPaymentLocked: boolean
   class: { name: string } | null
@@ -950,6 +951,9 @@ export interface RevokeStaffInvitationPayload {
 export interface ResendStaffInvitationPayload {
   targetUserId: number
   schoolId: number
+  /** Correction facultative avant le renvoi (faute de frappe). */
+  email?: string
+  phone?: string
 }
 
 export interface ParentInvitation {

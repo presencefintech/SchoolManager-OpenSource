@@ -1,4 +1,5 @@
 import { apiClient } from '@/lib/api/client'
+import { buildClearingCsvLines } from './clearing-display'
 
 export type NetworkCampus = {
   id: number
@@ -54,13 +55,33 @@ export type ClearingSettlementPosition = {
   fromSchoolName: string
   toSchoolId: number
   toSchoolName: string
+  /** Encaissé pendant la période. */
   grossCollected: number
+  /** Reversé pendant la période. */
   settledAmount: number
+  /** Encaissé cumulé jusqu'à la fin de la période. */
+  collectedToDate: number
+  /** Reversé cumulé jusqu'à la fin de la période (annulations exclues). */
+  settledToDate: number
+  /** collectedToDate − settledToDate ; négatif si trop reversé. */
+  balance: number
+  /** Reste à reverser à la fin de la période : max(0, balance). */
   outstanding: number
   paymentCount: number
   currency: string
   direction: 'HUB_OWES_CAMPUS'
 }
+
+export type ClearingTotals = {
+  grossCollected: number
+  settledAmount: number
+  collectedToDate: number
+  settledToDate: number
+  balance: number
+  outstanding: number
+}
+
+export type ClearingSettlementStatus = 'PENDING' | 'SETTLED' | 'CANCELLED'
 
 export type ClearingPositionsResponse = {
   networkId: number
@@ -70,11 +91,10 @@ export type ClearingPositionsResponse = {
   period: { from: string; to: string }
   currency: string
   positions: ClearingSettlementPosition[]
-  totals: {
-    grossCollected: number
-    settledAmount: number
-    outstanding: number
-  }
+  /** Totaux dans la devise principale (`currency`). */
+  totals: ClearingTotals
+  /** Une devise ne s'additionne jamais à une autre : détail par devise. */
+  totalsByCurrency?: Record<string, ClearingTotals>
   recentSettlements: Array<{
     id: number
     fromSchoolId: number
@@ -83,10 +103,12 @@ export type ClearingPositionsResponse = {
     toSchoolName: string
     amount: number
     currency: string
-    status: 'PENDING' | 'SETTLED' | 'CANCELLED'
+    status: ClearingSettlementStatus
     settledAt: string | null
     notes: string | null
     proofUrl: string | null
+    cancelledAt?: string | null
+    cancelReason?: string | null
   }>
   summaryLabel: string
 }
@@ -239,7 +261,6 @@ export const networkApi = {
     proofUrl?: string
     periodFrom?: string
     periodTo?: string
-    markSettled?: boolean
     idempotencyKey: string
   }) =>
     apiClient
@@ -266,7 +287,6 @@ export const networkApi = {
           proofUrl: body.proofUrl,
           periodFrom: body.periodFrom,
           periodTo: body.periodTo,
-          markSettled: body.markSettled,
           idempotencyKey: body.idempotencyKey,
         },
         {
@@ -276,6 +296,25 @@ export const networkApi = {
           },
         },
       )
+      .then((r) => r.data.data),
+
+  /** Annule un reversement saisi par erreur ; le montant n'est jamais modifié. Rejouable sans effet. */
+  cancelSettlement: (settlementId: number, reason: string) =>
+    apiClient
+      .post<{
+        success: boolean
+        data: {
+          id: number
+          status: ClearingSettlementStatus
+          amount: number
+          currency: string
+          fromSchoolId: number
+          toSchoolId: number
+          cancelledAt: string | null
+          cancelReason: string | null
+          replayed: boolean
+        }
+      }>(`/network/clearing/settlements/${settlementId}/cancel`, { reason: reason.trim() })
       .then((r) => r.data.data),
 
   downloadSettlementReceipt: async (settlementId: number) => {
@@ -316,24 +355,7 @@ export const networkApi = {
 
 /** Export CSV comptable (positions + totaux) — côté client. */
 export function exportClearingCsv(clearing: ClearingPositionsResponse) {
-  const rows = [
-    ['from', 'to', 'gross', 'settled', 'outstanding', 'currency', 'payments'].join(';'),
-    ...clearing.positions.map((p) =>
-      [
-        p.fromSchoolName,
-        p.toSchoolName,
-        p.grossCollected,
-        p.settledAmount,
-        p.outstanding,
-        p.currency,
-        p.paymentCount,
-      ].join(';'),
-    ),
-    '',
-    ['TOTAL_GROSS', clearing.totals.grossCollected].join(';'),
-    ['TOTAL_SETTLED', clearing.totals.settledAmount].join(';'),
-    ['TOTAL_OUTSTANDING', clearing.totals.outstanding].join(';'),
-  ]
-  const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' })
+  const lines = buildClearingCsvLines(clearing)
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
   downloadBlob(blob, `clearing-reseau-${clearing.networkId}.csv`)
 }

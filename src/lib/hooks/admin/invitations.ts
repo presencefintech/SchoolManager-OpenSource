@@ -63,7 +63,8 @@ export function useRevokeStaffInvitation() {
 export function useResendStaffInvitation() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (targetUserId: number) => invitationsApi.resendStaffInvitation(targetUserId),
+    mutationFn: (vars: { targetUserId: number; contact?: { email?: string; phone?: string } }) =>
+      invitationsApi.resendStaffInvitation(vars.targetUserId, vars.contact),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'invitations'] }),
   })
 }

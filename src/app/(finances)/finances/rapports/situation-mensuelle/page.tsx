@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Printer, RefreshCw, ArrowLeft, AlertTriangle, FileText, Info, Wallet, Download } from 'lucide-react'
+import { Printer, RefreshCw, ArrowLeft, AlertTriangle, FileText, Info, Wallet, Download, Lock } from 'lucide-react'
 import { useMonthlySituationReport } from '@/lib/hooks/use-finance'
 import { FinancePageHeader, FinancePageShell } from '@/components/finance/finance-page-shell'
 import { formatMoney } from '@/lib/finance/currency'
@@ -11,6 +11,10 @@ import { cn } from '@/lib/utils'
 import { financeRoleApi } from '@/lib/finance/api/finance.api'
 import { downloadBlob, printPdfBlob } from '@/lib/finance/download-blob'
 import { ExpenseLinesForm } from '@/components/finance/expense-lines-form'
+import { MonthClosurePanel } from '@/components/finance/month-closure-panel'
+import { useAuth } from '@/providers/auth-provider'
+import { hasWebRole, pathAllowedForRole } from '@/types/auth'
+import { calendarMonthBounds, closureBannerText, monthLabelFr } from '@/lib/finance/month-closure'
 import type {
   DataBadge,
   KpiMetric,
@@ -384,6 +388,63 @@ function BriefBox({ data, currency }: { data: MonthlySituationReport; currency: 
   )
 }
 
+/** Montant signé, devise par devise (USD et CDF jamais additionnés) ; vide si nul. */
+function signedAmount(amount: number, currency: 'USD' | 'CDF'): string {
+  if (!amount) return '—'
+  const text = formatMoney(Math.abs(amount), currency)
+  return amount > 0 ? `+ ${text}` : `− ${text}`
+}
+
+function PriorPeriodRegularizations({
+  regularizations,
+}: {
+  regularizations: NonNullable<MonthlySituationReport['priorPeriodRegularizations']>
+}) {
+  const { lines, totals } = regularizations
+  return (
+    <section className="msr-section break-inside-avoid">
+      <h2 className="msr-section-title">Régularisations sur mois antérieurs</h2>
+      <p className="msr-note mb-2">
+        Corrections enregistrées pendant cette période qui portent sur un mois déjà clôturé. Le mois clôturé
+        reste tel qu’il a été remis ; l’effet sur la trésorerie est compté ici.
+      </p>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+            <th className="py-1 pr-2 font-semibold">Date</th>
+            <th className="py-1 pr-2 font-semibold">Mois corrigé</th>
+            <th className="py-1 pr-2 font-semibold">Opération</th>
+            <th className="py-1 pr-2 font-semibold">Par</th>
+            <th className="py-1 pr-2 text-right font-semibold">USD</th>
+            <th className="py-1 text-right font-semibold">CDF</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line) => (
+            <tr key={line.entryId} className="border-b border-zinc-100 align-top">
+              <td className="py-1 pr-2 whitespace-nowrap">{formatIsoFr(line.effectiveDate.slice(0, 10))}</td>
+              <td className="py-1 pr-2 capitalize">{line.regularizesPeriodLabel}</td>
+              <td className="py-1 pr-2">{line.description}</td>
+              <td className="py-1 pr-2">{line.actorName ?? '—'}</td>
+              <td className="py-1 pr-2 text-right tabular-nums whitespace-nowrap">{signedAmount(line.cashImpactUsd, 'USD')}</td>
+              <td className="py-1 text-right tabular-nums whitespace-nowrap">{signedAmount(line.cashImpactCdf, 'CDF')}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="font-semibold">
+            <td className="pt-1.5" colSpan={4}>
+              Effet total sur la trésorerie
+            </td>
+            <td className="pt-1.5 pr-2 text-right tabular-nums whitespace-nowrap">{signedAmount(totals.USD, 'USD')}</td>
+            <td className="pt-1.5 text-right tabular-nums whitespace-nowrap">{signedAmount(totals.CDF, 'CDF')}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+  )
+}
+
 export default function SituationMensuellePage() {
   const defaults = useMemo(() => defaultRdcPeriod(), [])
   const [from, setFrom] = useState(defaults.from)
@@ -392,6 +453,21 @@ export default function SituationMensuellePage() {
   const [applied, setApplied] = useState(defaults)
 
   const { data, isLoading, isFetching, isError, refetch, error } = useMonthlySituationReport(applied)
+  const { user } = useAuth()
+  const role = user?.role ?? null
+  const canOpen = (href: string) => (role ? pathAllowedForRole(role, href) : false)
+  /** Ajout de charges : pas sur un mois figé, ni pour le préfet (lecture et clôture seulement). */
+  const canAddExpenses =
+    !data?.closure && (hasWebRole(role, 'FINANCE') || role === 'ADMIN' || role === 'SUPER_ADMIN')
+
+  /** Rapport d'un mois sur ses bornes calendaires : le serveur sert alors le figé s'il existe. */
+  function showMonth(month: string) {
+    const bounds = calendarMonthBounds(month)
+    setFrom(bounds.from)
+    setTo(bounds.to)
+    setReportMonth(bounds.reportMonth)
+    setApplied(bounds)
+  }
   const [exportBusy, setExportBusy] = useState<'pdf' | 'print' | 'xlsx' | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
 
@@ -460,18 +536,22 @@ export default function SituationMensuellePage() {
           subtitle="Document pour le conseil d’administration et le promoteur"
           actions={
             <>
-              <Link
-                href="/finances/caisse"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
-              >
-                <ArrowLeft size={14} /> Caisse
-              </Link>
-              <Link
-                href="/finances/depenses"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
-              >
-                <Wallet size={14} /> Dépenses
-              </Link>
+              {canOpen('/finances/caisse') ? (
+                <Link
+                  href="/finances/caisse"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
+                >
+                  <ArrowLeft size={14} /> Caisse
+                </Link>
+              ) : null}
+              {canOpen('/finances/depenses') ? (
+                <Link
+                  href="/finances/depenses"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
+                >
+                  <Wallet size={14} /> Dépenses
+                </Link>
+              ) : null}
               <button
                 type="button"
                 onClick={() => refetch()}
@@ -563,6 +643,8 @@ export default function SituationMensuellePage() {
             </p>
           ) : null}
         </div>
+
+        <MonthClosurePanel role={role} onShowMonth={showMonth} />
       </div>
 
       {isLoading ? (
@@ -584,6 +666,18 @@ export default function SituationMensuellePage() {
             </p>
             <p className="msr-meta">Destinataires : {data.document.audience}</p>
           </header>
+
+          {data.closure ? (
+            <div className="msr-frozen break-inside-avoid" role="note">
+              <Lock size={14} className="shrink-0" aria-hidden />
+              <span>{closureBannerText(data.closure)}</span>
+            </div>
+          ) : data.containsClosedPeriods && data.containsClosedPeriods.length > 0 ? (
+            <div className="msr-live-note break-inside-avoid print:hidden" role="note">
+              Cette période recouvre un mois clôturé ({data.containsClosedPeriods.map(monthLabelFr).join(', ')}) :
+              chiffres calculés en direct. Pour le document qui fait foi, affichez le rapport figé du mois.
+            </div>
+          ) : null}
 
           <BriefBox data={data} currency={currency} />
 
@@ -892,12 +986,14 @@ export default function SituationMensuellePage() {
             {data.operationalExpenses.note && !isDevNote(data.operationalExpenses.note) ? (
               <p className="msr-note mt-2">{data.operationalExpenses.note}</p>
             ) : null}
-            <div className="print:hidden mt-4 rounded-xl border border-zinc-200 bg-zinc-50/80 p-4">
-              <p className="text-xs font-semibold text-zinc-700 mb-3">
-                Ajouter des charges sur cette période
-              </p>
-              <ExpenseLinesForm defaultDate={data.period.to} compact onSaved={() => void refetch()} />
-            </div>
+            {canAddExpenses ? (
+              <div className="print:hidden mt-4 rounded-xl border border-zinc-200 bg-zinc-50/80 p-4">
+                <p className="text-xs font-semibold text-zinc-700 mb-3">
+                  Ajouter des charges sur cette période
+                </p>
+                <ExpenseLinesForm defaultDate={data.period.to} compact onSaved={() => void refetch()} />
+              </div>
+            ) : null}
           </Section>
 
           <Section
@@ -984,6 +1080,10 @@ export default function SituationMensuellePage() {
               </span>
             </p>
           </Section>
+
+          {data.priorPeriodRegularizations && data.priorPeriodRegularizations.lines.length > 0 ? (
+            <PriorPeriodRegularizations regularizations={data.priorPeriodRegularizations} />
+          ) : null}
 
           {data.integrity.warnings.filter((w) => !isDevNote(w)).length > 0 ? (
             <section className="msr-section break-inside-avoid">
@@ -1154,6 +1254,27 @@ export default function SituationMensuellePage() {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 28px;
+        }
+        .msr-frozen {
+          display: flex;
+          align-items: flex-start;
+          gap: 8px;
+          margin: 0 0 16px;
+          padding: 8px 12px;
+          border: 1px solid #a7f3d0;
+          border-radius: 8px;
+          background: #ecfdf5;
+          color: #065f46;
+          font-size: 12px;
+        }
+        .msr-live-note {
+          margin: 0 0 16px;
+          padding: 8px 12px;
+          border: 1px solid #fde68a;
+          border-radius: 8px;
+          background: #fffbeb;
+          color: #92400e;
+          font-size: 12px;
         }
         .msr-sign-block {
           text-align: center;

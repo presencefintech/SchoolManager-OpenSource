@@ -9,7 +9,7 @@ import {
   LayoutDashboard, DollarSign, Users, Search, BookOpen, LogOut, Banknote,
   CalendarCheck, RotateCcw,   ClipboardCheck, BarChart3, Radio,
   QrCode, LineChart, Bell, FileSpreadsheet, Sparkles, FileText, Wallet, Layers3, Smartphone,
-  Menu, X, PiggyBank, HeartHandshake,
+  Menu, X, PiggyBank, HeartHandshake, HandCoins, ReceiptText, Scale,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
@@ -20,7 +20,9 @@ import { EmailVerificationBanner } from '@/components/auth/email-verification-ba
 import { ManagerSpaceSwitcher } from '@/components/nav/ManagerSpaceSwitcher'
 import { FinanceRealtimeProvider, useFinanceRealtimeStatus } from '@/lib/finance/hooks/finance-realtime-provider'
 
-const NAV_LINKS = [
+type NavLink = { label: string; href: string; icon: React.ElementType; roles?: string[] }
+
+const NAV_LINKS: NavLink[] = [
   { label: 'Dashboard', href: '/finances/dashboard', icon: LayoutDashboard },
   { label: 'Intelligence', href: '/finances/intelligence', icon: Sparkles },
   { label: 'Caisse', href: '/finances/caisse', icon: Banknote },
@@ -32,6 +34,9 @@ const NAV_LINKS = [
   { label: 'Suivi financier', href: '/finances/suivi-financier', icon: BarChart3 },
   { label: 'Rapports', href: '/finances/rapports', icon: LineChart },
   { label: 'Situation mensuelle', href: '/finances/rapports/situation-mensuelle', icon: FileText },
+  { label: 'Demandes de dépense', href: '/finances/decaissements', icon: ReceiptText },
+  { label: 'Avances au personnel', href: '/finances/avances', icon: HandCoins, roles: ['FINANCE', 'ADMIN'] },
+  { label: 'Contrôles de caisse', href: '/finances/controles-caisse', icon: Scale },
   { label: 'Dépenses', href: '/finances/depenses', icon: Wallet },
   { label: 'Budget', href: '/finances/budget', icon: PiggyBank },
   { label: 'Bourses', href: '/finances/bourses', icon: HeartHandshake },
@@ -75,16 +80,18 @@ function FinanceNav() {
   // Un rôle restreint à une sous-page (ex. Admin → /finances/depenses seulement)
   // ne doit pas voir les liens de l'espace Finance qu'il ne peut pas ouvrir.
   const visibleLinks = user
-    ? NAV_LINKS.filter((link) => pathAllowedForRole(user.role, link.href))
+    ? NAV_LINKS.filter((link) => pathAllowedForRole(user.role, link.href) && (!link.roles || link.roles.includes(user.role)))
     : NAV_LINKS
-  // Logo / profil : rediriger vers une page réellement ouverte au rôle (ex. Admin → dépenses / profil admin).
+  // Logo / profil : un rôle venu d'un autre espace (Admin, préfet, promoteur) y retourne.
   const homeHref =
     user && !pathAllowedForRole(user.role, '/finances/dashboard')
-      ? (visibleLinks[0]?.href ?? ROLE_HOME[user.role])
+      ? ROLE_HOME[user.role]
       : '/finances/dashboard'
   const profileHref =
     user && !pathAllowedForRole(user.role, '/finances/profil-securite')
-      ? '/admin/profil-securite'
+      ? user.role === 'DIRECTOR'
+        ? '/director/profil-securite'
+        : '/admin/profil-securite'
       : '/finances/profil-securite'
 
   function handleLogout() {

@@ -31,7 +31,7 @@ const IMPORT_TYPES: {
     label: 'Élèves',
     desc: 'Liste d’inscription : nom et classe suffisent. Analyse à voyants avant import',
     required: ['nom', 'classe'],
-    optional: ['postnom', 'prenom', 'genre', 'dateNaissance', 'lieuNaissance', 'telephone', 'remarque', 'matricule', 'montantTotal', 'montantPaye'],
+    optional: ['postnom', 'prenom', 'genre', 'dateNaissance', 'lieuNaissance', 'telephone', 'remarque', 'matricule', 'categorieEleve', 'montantTotal', 'montantPaye'],
   },
   {
     id: 'parents',

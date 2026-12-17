@@ -20,6 +20,9 @@ import { NetworkOpsBriefingPanel } from '@/components/finance/network-ops-briefi
 import { CashLiveTape } from '@/components/finance/cash-live-tape'
 import { useAdminRealtimeStatus } from '@/lib/admin/hooks/admin-realtime-provider'
 import { useSchoolMoney } from '@/lib/finance/use-school-money'
+import { balanceStatus } from '@/lib/network/clearing-display'
+import type { AmountByCurrency } from '@/lib/finance/disbursements/types'
+import { compareByCurrencyDesc, countOf, currencyInline, currencyLines, subtractByCurrency } from '@/lib/finance/promoter/currency-split'
 import { cn } from '@/lib/utils'
 
 function toIso(d: Date): string {
@@ -88,14 +91,27 @@ export default function AdminFinanceNetworkPage() {
   } = useQuery({
     queryKey: ['admin', 'finance', 'network', 'clearing', period.from, period.to],
     queryFn: () => adminNetworkApi.getClearing(period),
-    enabled: Boolean(network?.groupId) && Boolean(period.from) && Boolean(period.to),
+    // Période inversée : le backend répond 400 INVALID_PERIOD, inutile de l'appeler.
+    enabled:
+      Boolean(network?.groupId) &&
+      Boolean(period.from) &&
+      Boolean(period.to) &&
+      period.from <= period.to,
     staleTime: 60_000,
   })
+  const periodInvalid = Boolean(period.from && period.to && period.from > period.to)
 
   const ops = network?.ops
   const localTodayAmount = ops
     ? Math.max(0, ops.collectedToday.amount - ops.crossSiteToday.amount)
     : 0
+  const localTodayByCurrency =
+    ops?.collectedToday.byCurrency && ops.crossSiteToday.byCurrency
+      ? subtractByCurrency(ops.collectedToday.byCurrency, ops.crossSiteToday.byCurrency)
+      : undefined
+  /** Montant d'un site : $ et FC séparés quand le serveur les donne, sinon l'ancien montant. */
+  const siteToday = (s: { collectedToday: number; collectedTodayByCurrency?: AmountByCurrency }) =>
+    s.collectedTodayByCurrency ? currencyInline(s.collectedTodayByCurrency) : formatMoney(s.collectedToday)
   const localTodayCount = ops
     ? Math.max(0, ops.collectedToday.count - ops.crossSiteToday.count)
     : 0
@@ -171,6 +187,7 @@ export default function AdminFinanceNetworkPage() {
                 <KpiCard
                   label="Encaissé groupe (jour)"
                   amount={treasury.totals.collectedToday}
+                  byCurrency={treasury.totals.collectedTodayByCurrency}
                   count={treasury.totals.paymentCountToday}
                   delta={treasury.totals.vsYesterdayPct}
                 />
@@ -184,6 +201,7 @@ export default function AdminFinanceNetworkPage() {
                 <KpiCard
                   label="Encaissé mois"
                   amount={treasury.totals.collectedMonth}
+                  byCurrency={treasury.totals.collectedMonthByCurrency}
                   count={treasury.totals.paymentCountMonth}
                   tone="violet"
                 />
@@ -275,23 +293,27 @@ export default function AdminFinanceNetworkPage() {
                 <KpiCard
                   label="Collecté aujourd'hui"
                   amount={ops.collectedToday.amount}
+                  byCurrency={ops.collectedToday.byCurrency}
                   count={ops.collectedToday.count}
                 />
                 <KpiCard
                   label="Local (jour)"
                   amount={localTodayAmount}
+                  byCurrency={localTodayByCurrency}
                   count={localTodayCount}
                   tone="neutral"
                 />
                 <KpiCard
                   label="Cross-site (jour)"
                   amount={ops.crossSiteToday.amount}
+                  byCurrency={ops.crossSiteToday.byCurrency}
                   count={ops.crossSiteToday.count}
                   tone="amber"
                 />
                 <KpiCard
                   label="Cross-site (mois)"
                   amount={ops.crossSiteMonth.amount}
+                  byCurrency={ops.crossSiteMonth.byCurrency}
                   count={ops.crossSiteMonth.count}
                   tone="violet"
                 />
@@ -371,7 +393,7 @@ export default function AdminFinanceNetworkPage() {
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                     <MiniStat
                       label="Encaissé jour"
-                      value={formatMoney(site.collectedToday)}
+                      value={siteToday(site)}
                       hint={`${site.paymentCountToday} px · ${site.shareOfGroupPct}% du groupe${site.vsYesterdayPct != null ? ` · ${site.vsYesterdayPct >= 0 ? '+' : ''}${site.vsYesterdayPct}% vs hier` : ''}`}
                     />
                     <MiniStat label="Reste à payer" value={formatMoney(site.feesBalance)} hint={`${site.debtorCount} débiteur(s)`} />
@@ -429,7 +451,11 @@ export default function AdminFinanceNetworkPage() {
                   </thead>
                   <tbody className="divide-y divide-zinc-50">
                     {[...treasury.sites]
-                      .sort((a, b) => b.collectedToday - a.collectedToday)
+                      .sort((a, b) =>
+                        a.collectedTodayByCurrency && b.collectedTodayByCurrency
+                          ? compareByCurrencyDesc(a.collectedTodayByCurrency, b.collectedTodayByCurrency)
+                          : b.collectedToday - a.collectedToday,
+                      )
                       .map((site) => (
                         <tr
                           key={site.id}
@@ -445,7 +471,7 @@ export default function AdminFinanceNetworkPage() {
                             ) : null}
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">
-                            {formatMoney(site.collectedToday)}
+                            {siteToday(site)}
                           </td>
                           <td
                             className={cn(
@@ -500,7 +526,7 @@ export default function AdminFinanceNetworkPage() {
                   title={hub.name}
                   subtitle={
                     treasuryById.get(hub.id)
-                      ? `${formatMoney(treasuryById.get(hub.id)!.collectedToday)} aujourd’hui`
+                      ? `${siteToday(treasuryById.get(hub.id)!)} aujourd’hui`
                       : (hub.city ?? 'Caisse hub')
                   }
                   badge="Hub"
@@ -521,7 +547,7 @@ export default function AdminFinanceNetworkPage() {
                         title={site.name}
                         subtitle={
                           treasuryById.get(site.id)
-                            ? `${formatMoney(treasuryById.get(site.id)!.collectedToday)} aujourd’hui`
+                            ? `${siteToday(treasuryById.get(site.id)!)} aujourd’hui`
                             : (site.city ?? 'Campus')
                         }
                         tone="site"
@@ -572,8 +598,14 @@ export default function AdminFinanceNetworkPage() {
                     Clearing inter-sites
                   </p>
                   <p className="text-[11px] text-zinc-500 mt-0.5">
-                    Période {period.from} → {period.to} · lecture seule (pas de règlement journalisé)
+                    Période {period.from} → {period.to} · lecture seule. Le reste à reverser est
+                    le solde cumulé à la fin de la période, comme sur l’écran Direction.
                   </p>
+                  {periodInvalid ? (
+                    <p className="text-[11px] font-medium text-red-600 mt-0.5">
+                      Période invalide : la date de début est après la date de fin.
+                    </p>
+                  ) : null}
                 </div>
                 {clearing ? (
                   <p className="text-xs tabular-nums text-violet-900 font-medium">
@@ -658,7 +690,7 @@ export default function AdminFinanceNetworkPage() {
                   </div>
                   <div className="rounded-xl bg-violet-50/80 px-3 py-2">
                     <p className="text-[10px] uppercase tracking-wide text-violet-700/70 font-semibold">
-                      Dû aux campus (hub → sites)
+                      Perçu pour les campus (période)
                     </p>
                     <p className="font-semibold tabular-nums text-violet-950 mt-0.5">
                       {formatMoney(clearing.crossSiteTotal.amount, clearing.currency)}
@@ -667,26 +699,60 @@ export default function AdminFinanceNetworkPage() {
                       </span>
                     </p>
                   </div>
+                  {clearing.crossSiteTotal.outstanding !== undefined ? (
+                    <div className="rounded-xl bg-emerald-50 px-3 py-2 sm:col-span-2">
+                      <p className="text-[10px] uppercase tracking-wide text-emerald-700/80 font-semibold">
+                        Reste à reverser au {period.to}
+                      </p>
+                      <p className="font-semibold tabular-nums text-emerald-900 mt-0.5">
+                        {formatMoney(clearing.crossSiteTotal.outstanding, clearing.currency)}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
                 {clearing.positions.length > 0 ? (
                   <ul className="divide-y divide-zinc-50 rounded-xl border border-zinc-100 overflow-hidden">
-                    {clearing.positions.map((row) => (
-                      <li
-                        key={row.enrollmentSchoolId}
-                        className="px-3 py-2.5 flex items-center justify-between gap-3 text-sm"
-                      >
-                        <div>
-                          <p className="text-zinc-800 font-medium">{row.enrollmentSchoolName}</p>
-                          <p className="text-[11px] text-zinc-400">Hub doit au campus</p>
-                        </div>
-                        <span className="tabular-nums font-semibold text-zinc-900">
-                          {formatMoney(row.amountDueToCampus, row.currency)}
-                          <span className="text-zinc-400 font-normal text-xs ml-1">
-                            · {row.paymentCount}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
+                    {clearing.positions.map((row) => {
+                      const status =
+                        row.outstanding !== undefined
+                          ? balanceStatus({ balance: row.balance, outstanding: row.outstanding })
+                          : null
+                      return (
+                        <li
+                          key={`${row.enrollmentSchoolId}:${row.currency}`}
+                          className="px-3 py-2.5 flex items-center justify-between gap-3 text-sm"
+                        >
+                          <div>
+                            <p className="text-zinc-800 font-medium">{row.enrollmentSchoolName}</p>
+                            <p className="text-[11px] text-zinc-400">
+                              Perçu sur la période{' '}
+                              {formatMoney(row.amountDueToCampus, row.currency)} ·{' '}
+                              {row.paymentCount} paiement(s)
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            {status === null ? (
+                              <span className="tabular-nums font-semibold text-zinc-900">
+                                {formatMoney(row.amountDueToCampus, row.currency)}
+                              </span>
+                            ) : status.kind === 'due' ? (
+                              <span className="tabular-nums font-semibold text-emerald-800">
+                                {formatMoney(status.amount, row.currency)}
+                              </span>
+                            ) : status.kind === 'overpaid' ? (
+                              <span className="tabular-nums font-semibold text-amber-700">
+                                Trop reversé {formatMoney(status.amount, row.currency)}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-500">À jour</span>
+                            )}
+                            {status !== null ? (
+                              <p className="text-[11px] text-zinc-400">Reste à reverser</p>
+                            ) : null}
+                          </div>
+                        </li>
+                      )
+                    })}
                   </ul>
                 ) : (
                   <p className="text-xs text-zinc-500">Aucun encaissement cross-site sur la période.</p>
@@ -712,6 +778,7 @@ export default function AdminFinanceNetworkPage() {
 function KpiCard({
   label,
   amount,
+  byCurrency,
   count,
   tone = 'default',
   countLabel = 'paiement(s)',
@@ -719,6 +786,8 @@ function KpiCard({
 }: {
   label: string
   amount: number
+  /** $ et FC séparés : affichés à la place du montant mélangé quand le serveur les donne. */
+  byCurrency?: AmountByCurrency
   count: number
   tone?: 'default' | 'neutral' | 'amber' | 'violet'
   countLabel?: string
@@ -743,9 +812,19 @@ function KpiCard({
       >
         {label}
       </p>
-      <p className="text-lg font-bold tabular-nums text-zinc-900 mt-1">{formatMoney(amount)}</p>
+      {byCurrency ? (
+        <div className="mt-1">
+          {currencyLines(byCurrency).map((line) => (
+            <p key={line} className="text-lg font-bold leading-tight tabular-nums text-zinc-900">
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p className="text-lg font-bold tabular-nums text-zinc-900 mt-1">{formatMoney(amount)}</p>
+      )}
       <p className="text-xs text-zinc-500">
-        {count} {countLabel}
+        {byCurrency ? countOf(byCurrency) : count} {countLabel}
       </p>
       {delta != null ? (
         <p className={cn('text-xs mt-0.5 font-medium', delta >= 0 ? 'text-emerald-600' : 'text-red-600')}>

@@ -7,6 +7,7 @@ import {
   Bell,
   BookCheck,
   BookOpen,
+  BookOpenCheck,
   CalendarDays,
   ClipboardList,
   LayoutDashboard,
@@ -38,6 +39,7 @@ const NAV_LINKS = [
   { label: 'Remise des élèves', href: '/teacher/pickup', icon: UserCheck },
   { label: 'Devoirs', href: '/teacher/assignments', icon: BookCheck },
   { label: 'QCM', href: '/teacher/quizzes', icon: ListChecks },
+  { label: 'Cahier de cotes', href: '/teacher/grades/cahier', icon: BookOpenCheck },
   { label: 'Cahier de notes', href: '/teacher/grades', icon: ClipboardList },
   { label: 'Fiches de préparation', href: '/teacher/lesson-plans', icon: NotebookPen },
   { label: 'Besoins matériels', href: '/teacher/needs', icon: PackagePlus },
@@ -92,7 +94,11 @@ function TeacherNav() {
         <nav className="space-y-1">
           {NAV_LINKS.map((link) => {
             const Icon = link.icon
-            const active = pathname === link.href || pathname.startsWith(`${link.href}/`)
+            // Le lien le plus précis l'emporte (/teacher/grades/cahier n'allume pas /teacher/grades).
+            const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`)
+            const active =
+              matches(link.href) &&
+              !NAV_LINKS.some((other) => other.href.length > link.href.length && matches(other.href))
             return (
               <Link
                 key={link.href}

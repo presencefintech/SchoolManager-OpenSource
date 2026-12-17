@@ -101,6 +101,23 @@ export function useAcademicSessions() {
   })
 }
 
+/** Période de facturation des frais mensuels : échéanciers, caisse et scan en dépendent. */
+export function useUpdateSessionBillingWindow() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { sessionId: number; startMonth: string | null; endMonth: string | null }) =>
+      enrollmentsApi.updateSessionBillingWindow(input.sessionId, {
+        startMonth: input.startMonth,
+        endMonth: input.endMonth,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'enrollments', 'sessions'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'fee-schedule'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'finance'] })
+    },
+  })
+}
+
 export function inferSchoolYearLabel(now = new Date()) {
   const y = now.getFullYear()
   const m = now.getMonth() + 1

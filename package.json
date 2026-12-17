@@ -8,15 +8,16 @@
     "start": "next start --port 3001",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "audit:prod": "node scripts/audit-prod.mjs"
   },
   "dependencies": {
-    "@hookform/resolvers": "^3.9.0",
+    "@hookform/resolvers": "^5.9.2",
     "@sentry/nextjs": "^10.78.0",
     "@serwist/next": "^9.6.0",
-    "@tanstack/react-query": "^5.108.4",
-    "@tanstack/react-query-devtools": "^5.108.4",
-    "@tanstack/react-query-persist-client": "^5.108.4",
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query-devtools": "^5.108.7",
+    "@tanstack/react-query-persist-client": "^5.108.7",
     "@tanstack/react-table": "^8.21.3",
     "@vercel/analytics": "^2.0.1",
     "axios": "^1.22.0",
@@ -34,13 +35,13 @@
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-hook-form": "^7.92.0",
+    "react-hook-form": "^7.93.0",
     "react-phone-number-input": "^3.4.18",
     "recharts": "^2.15.4",
     "serwist": "^9.5.12",
     "socket.io-client": "^4.8.4",
     "tailwind-merge": "^2.6.2",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
@@ -60,6 +61,15 @@
   },
   "overrides": {
     "postcss": "$postcss",
-    "browserslist": "^4.29.2"
+    "browserslist": "^4.29.2",
+    "@serwist/build": {
+      "zod": "4.6.7"
+    },
+    "@serwist/next": {
+      "zod": "4.6.7"
+    },
+    "@serwist/webpack-plugin": {
+      "zod": "4.6.7"
+    }
   }
 }

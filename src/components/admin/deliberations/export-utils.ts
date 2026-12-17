@@ -1,5 +1,6 @@
 import type { DeliberationBulletinRow } from '@/lib/admin/api/deliberations.api'
 import { triggerBlobDownload } from '@/lib/download-blob'
+import { POPUP_BLOCKED_MESSAGE, openBlankWindow } from '@/lib/browser/open-window'
 import { decisionMotivation, placeLabelFor } from './deliberation-copy'
 
 export type ExportContext = {
@@ -226,12 +227,8 @@ export function printCertifiedBulletins(
 <body>${pages}</body>
 </html>`
 
-  const win = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700')
-  if (!win) {
-    throw new Error(
-      'Impossible d’ouvrir la fenêtre d’impression. Autorisez les pop-ups pour ce site.',
-    )
-  }
+  const win = openBlankWindow('width=900,height=700')
+  if (!win) throw new Error(POPUP_BLOCKED_MESSAGE)
   win.document.open()
   win.document.write(html)
   win.document.close()

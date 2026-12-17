@@ -7,6 +7,8 @@ import {
   ArrowLeft, User, CheckCircle2, XCircle, Clock, ShieldAlert,
   FileCheck, Loader2, FileEdit, Camera, Upload, Trash2, FileImage, CreditCard,
   FileDown, Printer, Wallet, FileMinus, Mail, DoorOpen, Contact, Briefcase,
+  Info, ScanFace, ShieldOff, Phone, Cake, GraduationCap, HeartPulse, Hash,
+  Ban, Lock, Unlock, UserCheck, Receipt, Scale, Fingerprint,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
@@ -44,7 +46,9 @@ import { StudentFinanceDashboard } from '@/components/finance/student-dashboard/
 import { StudentFeeAssignmentPanel } from '@/components/admin/students/StudentFeeAssignmentPanel'
 import { StudentFeeObligationsPanel } from '@/components/admin/students/StudentFeeObligationsPanel'
 import { StudentCategoryCard } from '@/components/admin/students/student-category-card'
-import { StudentFeeCategoriesCard } from '@/components/admin/students/student-fee-categories-card'
+import { NeedsReviewBadge, UnpricedAlert } from '@/components/admin/student-categories/category-alerts'
+import { useUnpricedStudents } from '@/lib/admin/student-categories/hooks'
+import { StudentCategoryBadge, useStudentCategoryDisplay } from '@/components/admin/students/student-category-badge'
 import { PickupAdultsPanel } from '@/components/admin/students/PickupAdultsPanel'
 import { StudentInfirmaryPanel } from '@/components/admin/students/StudentInfirmaryPanel'
 import { StudentGuardiansPanel } from '@/components/admin/students/StudentGuardiansPanel'
@@ -53,6 +57,10 @@ import { StudentClassTransferPanel } from '@/components/admin/students/StudentCl
 import { StudentCampusTransferPanel } from '@/components/admin/students/StudentCampusTransferPanel'
 import { StudentPhotoCapture } from '@/components/students/StudentPhotoCapture'
 import { NumeroCourtBadge } from '@/components/students/NumeroCourtBadge'
+import {
+  PROFILE_BTN_PRIMARY, PROFILE_BTN_SECONDARY, PROFILE_CARD, PROFILE_INPUT, PROFILE_LABEL,
+  ProfileCard, ProfileCardHeader, ProfileModal, ProfileNotice,
+} from '@/components/admin/students/profile-ui'
 
 function RevokeIssuedDocumentPanel() {
   const toast = useToast()
@@ -82,35 +90,41 @@ function RevokeIssuedDocumentPanel() {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 p-4 space-y-3">
-      <h3 className="text-sm font-semibold text-zinc-800 flex items-center gap-1.5">
-        <FileMinus size={14} className="text-rose-600" />
-        Révoquer un document émis
-      </h3>
-      <p className="text-xs text-zinc-500">
-        Invalide immédiatement le QR / code de vérification (fiche, attestation…).
-      </p>
-      <input
-        value={documentRef}
-        onChange={(e) => setDocumentRef(e.target.value)}
-        placeholder="N° document (ex. INS-2026-00042)"
-        className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
-      />
-      <input
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder="Motif (optionnel)"
-        className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
-      />
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void onRevoke()}
-        className="rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-      >
-        {busy ? 'Révocation…' : 'Révoquer'}
-      </button>
-    </div>
+    <ProfileCard
+      icon={ShieldOff}
+      tone="red"
+      title="Révoquer un document émis"
+      subtitle="Invalide immédiatement le QR / code de vérification (fiche, attestation…)"
+    >
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+        <label>
+          <span className={PROFILE_LABEL}>N° du document</span>
+          <input
+            value={documentRef}
+            onChange={(e) => setDocumentRef(e.target.value)}
+            placeholder="Ex. INS-2026-00042"
+            className={cn(PROFILE_INPUT, 'font-mono')}
+          />
+        </label>
+        <label>
+          <span className={PROFILE_LABEL}>Motif (facultatif)</span>
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className={PROFILE_INPUT}
+          />
+        </label>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void onRevoke()}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+        >
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <ShieldOff size={16} />}
+          {busy ? 'Révocation…' : 'Révoquer'}
+        </button>
+      </div>
+    </ProfileCard>
   )
 }
 
@@ -179,42 +193,103 @@ function activitySentence(evt: Record<string, unknown>, index: number): { key: s
   return { key: String(evt.id ?? `${type}-${rawDate ?? index}`), text }
 }
 
-function GlancePill({ label, tone }: { label: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }) {
+function GlancePill({
+  label, tone, icon: Icon,
+}: {
+  label: string
+  tone: 'ok' | 'warn' | 'bad' | 'neutral'
+  icon?: React.ElementType
+}) {
+  // Tons doux : fond -50, bordure -200, texte -800 (contraste AA).
   const toneClass =
     tone === 'ok'
-      ? 'bg-emerald-50 text-emerald-800 ring-emerald-100'
+      ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
       : tone === 'warn'
-        ? 'bg-amber-50 text-amber-900 ring-amber-100'
+        ? 'bg-amber-50 text-amber-800 ring-amber-200'
         : tone === 'bad'
-          ? 'bg-red-50 text-red-800 ring-red-100'
+          ? 'bg-red-50 text-red-800 ring-red-200'
           : 'bg-zinc-100 text-zinc-700 ring-zinc-200'
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1', toneClass)}>
+    <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset', toneClass)}>
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
       {label}
     </span>
   )
 }
 
-function InfoRow({
+const CARD = PROFILE_CARD
+
+type ProfileTab = 'dossier' | 'finance' | 'badge' | 'sortie' | 'parcours' | 'activite'
+
+const PROFILE_TABS: { id: ProfileTab; label: string; icon: React.ElementType }[] = [
+  { id: 'dossier', label: 'Dossier', icon: User },
+  { id: 'finance', label: 'Finance', icon: Wallet },
+  { id: 'badge', label: 'Badge & pièces', icon: CreditCard },
+  { id: 'sortie', label: 'Récupération & sortie', icon: Contact },
+  { id: 'parcours', label: 'Parcours & transferts', icon: Briefcase },
+  { id: 'activite', label: 'Activité', icon: Clock },
+]
+
+const CardHeader = ProfileCardHeader
+
+/** Une donnée du dossier : libellé au-dessus, valeur dessous — alignée dans une grille. */
+function Field({
   label,
   value,
   action,
   skipEmpty,
+  mono,
+  wide,
 }: {
   label: string
   value?: string | null
   action?: React.ReactNode
   skipEmpty?: boolean
+  mono?: boolean
+  wide?: boolean
 }) {
   const text = value?.trim() ?? ''
   if (!text && skipEmpty) return null
   return (
-    <div className="flex items-start gap-3 py-2 border-b border-zinc-50 last:border-0">
-      <span className="text-xs text-zinc-400 w-32 flex-shrink-0 pt-0.5">{label}</span>
-      <span className={cn('text-sm min-w-0 break-words flex-1', text ? 'text-zinc-700' : 'text-zinc-400')}>
-        {text || 'À compléter'}
-      </span>
-      {action}
+    <div className={cn('min-w-0', wide && 'sm:col-span-2 lg:col-span-3')}>
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">{label}</dt>
+      <dd className="mt-1 flex items-center gap-2 min-w-0">
+        <span
+          className={cn(
+            'text-sm break-words min-w-0',
+            text ? 'font-medium text-zinc-900' : 'italic text-zinc-400',
+            mono && text && 'font-mono',
+          )}
+        >
+          {text || 'À compléter'}
+        </span>
+        {action}
+      </dd>
+    </div>
+  )
+}
+
+function FieldGroup({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
+  return (
+    <section className="px-5 py-5">
+      <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+        <Icon size={16} className="text-zinc-400" />
+        {title}
+      </h3>
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">{children}</dl>
+    </section>
+  )
+}
+
+/** Fait clé de l'en-tête (classe, année, matricule…). */
+function HeaderFact({ label, icon: Icon, children }: { label: string; icon?: React.ElementType; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+        {Icon && <Icon size={16} />}
+        {label}
+      </dt>
+      <dd className="mt-0.5 truncate text-sm font-semibold text-zinc-900">{children}</dd>
     </div>
   )
 }
@@ -257,10 +332,32 @@ function isYoungPickupStudent(dateOfBirth?: string, className?: string) {
   return years >= 0 && years < 7
 }
 
+const MODAL_LABEL = 'block text-xs font-medium text-zinc-600 mb-1.5'
+
+/** Option à cocher présentée comme une carte (radio / case). */
+const CHOICE =
+  'flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 bg-white px-3.5 py-3 text-sm text-zinc-700 transition-colors hover:border-zinc-300 has-[:checked]:border-emerald-300 has-[:checked]:bg-emerald-50/50'
+const RADIO = 'mt-0.5 h-4 w-4 shrink-0 border-zinc-300 text-emerald-600 focus:ring-emerald-500'
+const CHECK = 'mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500'
+
+function modalFooter(formId: string, onClose: () => void, loading: boolean) {
+  return (
+    <>
+      <button type="button" onClick={onClose} className={PROFILE_BTN_SECONDARY}>
+        Annuler
+      </button>
+      <button type="submit" form={formId} disabled={loading} className={PROFILE_BTN_PRIMARY}>
+        {loading ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}
+        {loading ? 'Génération…' : 'Télécharger le PDF'}
+      </button>
+    </>
+  )
+}
+
 function deskDocButtonClass(disabled?: boolean) {
   return cn(
-    'h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-200 text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 transition-colors',
-    disabled && 'opacity-60',
+    'h-9 w-full flex items-center gap-2 px-3 rounded-xl text-xs font-medium border border-zinc-200 bg-white text-zinc-700 hover:border-emerald-200 hover:bg-emerald-50/50 hover:text-emerald-800 disabled:opacity-50 disabled:hover:bg-white disabled:hover:border-zinc-200 disabled:hover:text-zinc-700 transition-colors',
+    disabled && 'opacity-50',
   )
 }
 
@@ -297,20 +394,24 @@ function ExitCertificateModal({ studentId, onClose }: { studentId: number; onClo
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-4 sm:p-6 max-h-[85vh] overflow-y-auto">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Certificat de radiation</h2>
-        <p className="text-xs text-zinc-500 mb-5">
-          Document officiel de guichet (identité RDC, scolarité, n° de pièce). Impression seule —
-          n&apos;inactive pas le dossier. Un admin clôture le statut si besoin.
-        </p>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <ProfileModal
+      icon={FileMinus}
+      tone="red"
+      title="Certificat de radiation"
+      subtitle="Impression seule — n’inactive pas le dossier"
+      onClose={onClose}
+      footer={modalFooter('exit-certificate-form', onClose, loading)}
+    >
+        <ProfileNotice icon={Info} className="mb-5">
+          Document officiel de guichet (identité RDC, scolarité, n° de pièce). Un admin clôture le statut si besoin.
+        </ProfileNotice>
+        <form id="exit-certificate-form" onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Motif</label>
+            <label className={MODAL_LABEL}>Motif</label>
             <select
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             >
               {EXIT_REASONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -318,18 +419,18 @@ function ExitCertificateModal({ studentId, onClose }: { studentId: number; onClo
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Date de radiation</label>
+            <label className={MODAL_LABEL}>Date de radiation</label>
             <input
               type="date"
               required
               value={exitDate}
               onChange={(e) => setExitDate(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-xs font-medium text-zinc-500 mb-1">
+              <label className={MODAL_LABEL}>
                 Établissement d&apos;accueil
               </label>
               <input
@@ -338,23 +439,23 @@ function ExitCertificateModal({ studentId, onClose }: { studentId: number; onClo
                 value={destination}
                 onChange={(e) => setDestination(e.target.value)}
                 placeholder="Ex. Collège Saint-Joseph"
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Ville d&apos;accueil</label>
+              <label className={MODAL_LABEL}>Ville d&apos;accueil</label>
               <input
                 type="text"
                 maxLength={80}
                 value={destinationCity}
                 onChange={(e) => setDestinationCity(e.target.value)}
                 placeholder="Ex. Lubumbashi"
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
+            <label className={MODAL_LABEL}>
               Observations <span className="text-zinc-400">(optionnel)</span>
             </label>
             <textarea
@@ -363,40 +464,23 @@ function ExitCertificateModal({ studentId, onClose }: { studentId: number; onClo
               value={observations}
               onChange={(e) => setObservations(e.target.value)}
               placeholder="Mention libre pour l’établissement d’accueil (pas de montants)."
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
           </div>
-          <label className="flex items-start gap-2 text-sm text-zinc-700">
+          <label className={CHOICE}>
             <input
               type="checkbox"
               checked={nothingToReport}
               onChange={(e) => setNothingToReport(e.target.checked)}
-              className="mt-0.5"
+              className={CHECK}
             />
             <span>
               Mention « rien à signaler » sur le plan disciplinaire
               <span className="block text-xs text-zinc-400">Décochez si le document ne doit pas porter cette phrase.</span>
             </span>
           </label>
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {loading ? 'Génération…' : 'Télécharger le PDF'}
-            </button>
-          </div>
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -431,19 +515,21 @@ function ParentSummonsModal({ studentId, onClose }: { studentId: number; onClose
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-4 sm:p-6 max-h-[85vh] overflow-y-auto">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Convocation parent</h2>
-        <p className="text-xs text-zinc-500 mb-5">
-          Impression seule — ce document n&apos;envoie pas de SMS ni de notification.
-        </p>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <ProfileModal
+      icon={Mail}
+      tone="sky"
+      title="Convocation parent"
+      subtitle="Impression seule — aucun SMS ni notification n’est envoyé"
+      onClose={onClose}
+      footer={modalFooter('parent-summons-form', onClose, loading)}
+    >
+        <form id="parent-summons-form" onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Objet</label>
+            <label className={MODAL_LABEL}>Objet</label>
             <select
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             >
               {SUMMONS_REASONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -452,27 +538,27 @@ function ParentSummonsModal({ studentId, onClose }: { studentId: number; onClose
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Date</label>
+              <label className={MODAL_LABEL}>Date</label>
               <input
                 type="date"
                 required
                 value={meetingDate}
                 onChange={(e) => setMeetingDate(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Heure</label>
+              <label className={MODAL_LABEL}>Heure</label>
               <input
                 type="time"
                 value={meetingTime}
                 onChange={(e) => setMeetingTime(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
+            <label className={MODAL_LABEL}>
               Lieu <span className="text-zinc-400">(défaut : secrétariat)</span>
             </label>
             <input
@@ -481,11 +567,11 @@ function ParentSummonsModal({ studentId, onClose }: { studentId: number; onClose
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="Secrétariat de l'établissement"
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
+            <label className={MODAL_LABEL}>
               Mention <span className="text-zinc-400">(optionnel)</span>
             </label>
             <textarea
@@ -494,28 +580,11 @@ function ParentSummonsModal({ studentId, onClose }: { studentId: number; onClose
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Ex. Merci d'apporter le carnet de correspondance."
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
           </div>
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {loading ? 'Génération…' : 'Télécharger le PDF'}
-            </button>
-          </div>
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -587,28 +656,33 @@ function ExitPassModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-4 sm:p-6 max-h-[85vh] overflow-y-auto">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Autorisation de sortie</h2>
-        <p className="text-xs text-zinc-500 mb-5">
-          {youngChild
-            ? 'Enfant en bas âge : comparer la personne au dossier, ou noter un mandat (pièce + appel au parent). Pas de sortie seule.'
-            : 'Autorisation du jour pour une personne sans carte parent. Demandez une signature ou appelez le parent.'}
-        </p>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {youngChild && (
-            <p className="text-xs rounded-xl bg-amber-50 text-amber-800 px-3 py-2">
-              Dossier parent : {dossierParentName || 'non lié'} {dossierParentPhone ? `· ${dossierParentPhone}` : ''}
-              — vérifiez la pièce avant de remettre l’enfant.
-            </p>
-          )}
+    <ProfileModal
+      icon={DoorOpen}
+      tone="amber"
+      title="Autorisation de sortie"
+      subtitle={youngChild ? 'Enfant en bas âge — pas de sortie seule' : 'Pour une personne sans carte parent'}
+      onClose={onClose}
+      size="lg"
+      footer={modalFooter('exit-pass-form', onClose, loading)}
+    >
+        <form id="exit-pass-form" onSubmit={handleSubmit} className="space-y-5">
+          <ProfileNotice tone={youngChild ? 'amber' : 'zinc'} icon={Info}>
+            {youngChild
+              ? 'Comparez la personne au dossier, ou notez un mandat (pièce + appel au parent).'
+              : 'Autorisation du jour. Demandez une signature ou appelez le parent.'}
+            {youngChild && (
+              <span className="mt-1 block font-medium">
+                Dossier parent : {dossierParentName || 'non lié'} {dossierParentPhone ? `· ${dossierParentPhone}` : ''} — vérifiez la pièce avant de remettre l’enfant.
+              </span>
+            )}
+          </ProfileNotice>
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-zinc-500">Qui récupère l’enfant ?</legend>
+            <legend className={MODAL_LABEL}>Qui récupère l’enfant ?</legend>
             {([
               { value: 'LINKED' as const, label: 'Parent / tuteur du dossier', hint: 'Comparer nom et téléphone avec la fiche.' },
               { value: 'MANDATED' as const, label: 'Personne non déclarée à l’inscription', hint: 'Sans carte parent : pièce d’identité et appel au parent.' },
             ]).map((opt) => (
-              <label key={opt.value} className="flex items-start gap-2 text-sm text-zinc-700">
+              <label key={opt.value} className={CHOICE}>
                 <input
                   type="radio"
                   name="pickerKind"
@@ -618,17 +692,17 @@ function ExitPassModal({
                     if (opt.value === 'MANDATED') setParentVisa('PHONE')
                     if (opt.value === 'LINKED') setParentVisa('PRESENT')
                   }}
-                  className="mt-0.5"
+                  className={RADIO}
                 />
                 <span>
-                  {opt.label}
-                  <span className="block text-xs text-zinc-400">{opt.hint}</span>
+                  <span className="block font-medium text-zinc-900">{opt.label}</span>
+                  <span className="block text-xs text-zinc-500">{opt.hint}</span>
                 </span>
               </label>
             ))}
           </fieldset>
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-zinc-500">Accord parent</legend>
+            <legend className={MODAL_LABEL}>Accord parent</legend>
             {([
               { value: 'PHONE' as const, label: 'Parent prévenu par téléphone', hint: 'Le n° du dossier est imprimé. Pas de signature sur place.' },
               { value: 'PRESENT' as const, label: 'Parent ou accompagnateur présent', hint: 'Il signe le papier au guichet.' },
@@ -636,65 +710,67 @@ function ExitPassModal({
                 ? [{ value: 'NONE' as const, label: 'Autorisation du secrétariat seulement', hint: 'Activité scolaire, parent injoignable, etc.' }]
                 : []),
             ]).map((opt) => (
-              <label key={opt.value} className="flex items-start gap-2 text-sm text-zinc-700">
+              <label key={opt.value} className={CHOICE}>
                 <input
                   type="radio"
                   name="parentVisa"
                   checked={parentVisa === opt.value}
                   onChange={() => setParentVisa(opt.value)}
-                  className="mt-0.5"
+                  className={RADIO}
                 />
                 <span>
-                  {opt.label}
-                  <span className="block text-xs text-zinc-400">{opt.hint}</span>
+                  <span className="block font-medium text-zinc-900">{opt.label}</span>
+                  <span className="block text-xs text-zinc-500">{opt.hint}</span>
                 </span>
               </label>
             ))}
           </fieldset>
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Motif</label>
+          <div className="grid grid-cols-2 gap-3">
+          <div className="col-span-2 sm:col-span-1">
+            <label className={MODAL_LABEL}>Motif</label>
             <select
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             >
               {EXIT_PASS_REASONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Date</label>
+          <div className="col-span-2 sm:col-span-1">
+            <label className={MODAL_LABEL}>Date</label>
             <input
               type="date"
               required
               value={exitDate}
               onChange={(e) => setExitDate(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
+          </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Sortie à</label>
+              <label className={MODAL_LABEL}>Sortie à</label>
               <input
                 type="time"
                 value={timeFrom}
                 onChange={(e) => setTimeFrom(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Retour prévu</label>
+              <label className={MODAL_LABEL}>Retour prévu</label>
               <input
                 type="time"
                 value={timeTo}
                 onChange={(e) => setTimeTo(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
+            <label className={MODAL_LABEL}>
               Destination <span className="text-zinc-400">(optionnel)</span>
             </label>
             <input
@@ -703,23 +779,23 @@ function ExitPassModal({
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
               placeholder="Ex. Centre de santé, domicile"
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
           </div>
           {!youngChild && (
-            <label className="flex items-start gap-2 text-sm text-zinc-700">
+            <label className={CHOICE}>
               <input
                 type="checkbox"
                 checked={unaccompanied}
                 onChange={(e) => setUnaccompanied(e.target.checked)}
-                className="mt-0.5"
+                className={CHECK}
               />
-              <span>Sortie seule / seul (sans accompagnateur)</span>
+              <span className="font-medium text-zinc-900">Sortie seule / seul (sans accompagnateur)</span>
             </label>
           )}
           {!unaccompanied && (
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">
+              <label className={MODAL_LABEL}>
                 {pickerKind === 'MANDATED' ? 'Nom de la personne envoyée' : 'Nom de la personne présente'}
                 {pickerKind === 'LINKED' ? <span className="text-zinc-400"> (défaut : parent du dossier)</span> : null}
               </label>
@@ -730,7 +806,7 @@ function ExitPassModal({
                 value={companion}
                 onChange={(e) => setCompanion(e.target.value)}
                 placeholder={pickerKind === 'MANDATED' ? 'Ex. KABANGE Paul' : dossierParentName || "Nom de l'accompagnateur"}
-                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                className={PROFILE_INPUT}
               />
             </div>
           )}
@@ -738,30 +814,30 @@ function ExitPassModal({
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-500 mb-1">Lien avec l’enfant</label>
+                  <label className={MODAL_LABEL}>Lien avec l’enfant</label>
                   <input
                     type="text"
                     maxLength={40}
                     value={pickerRelation}
                     onChange={(e) => setPickerRelation(e.target.value)}
                     placeholder="Tante, oncle, chauffeur…"
-                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                    className={PROFILE_INPUT}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-500 mb-1">Tél. de cette personne</label>
+                  <label className={MODAL_LABEL}>Tél. de cette personne</label>
                   <input
                     type="tel"
                     maxLength={30}
                     value={pickerPhone}
                     onChange={(e) => setPickerPhone(e.target.value)}
                     placeholder="+243…"
-                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                    className={PROFILE_INPUT}
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-500 mb-1">
+                <label className={MODAL_LABEL}>
                   Pièce d’identité {youngChild ? '*' : <span className="text-zinc-400">(recommandé)</span>}
                 </label>
                 <input
@@ -771,13 +847,13 @@ function ExitPassModal({
                   value={pickerIdNumber}
                   onChange={(e) => setPickerIdNumber(e.target.value)}
                   placeholder="N° carte d’électeur, permis…"
-                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+                  className={PROFILE_INPUT}
                 />
               </div>
             </>
           )}
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">
+            <label className={MODAL_LABEL}>
               Mention <span className="text-zinc-400">(optionnel)</span>
             </label>
             <textarea
@@ -786,28 +862,11 @@ function ExitPassModal({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Ex. Reprise des cours l'après-midi."
-              className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-800"
+              className={PROFILE_INPUT}
             />
           </div>
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {loading ? 'Génération…' : 'Télécharger le PDF'}
-            </button>
-          </div>
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -827,30 +886,37 @@ function BiometricsUpdateModal({ studentId, onClose }: { studentId: number; onCl
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-4 sm:p-6 max-h-[85vh] overflow-y-auto">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-5 break-words">
-          Mettre à jour la biométrie
-        </h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Photo du visage</label>
+    <ProfileModal
+      icon={ScanFace}
+      title="Mettre à jour la biométrie"
+      subtitle="Photo du visage utilisée pour la reconnaissance"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={PROFILE_BTN_SECONDARY}>Annuler</button>
+          <button type="submit" form="biometrics-form" disabled={isPending} className={PROFILE_BTN_PRIMARY}>
+            {isPending ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+            {isPending ? 'Envoi…' : 'Mettre à jour'}
+          </button>
+        </>
+      }
+    >
+        <form id="biometrics-form" onSubmit={handleSubmit} className="space-y-4">
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-200 bg-zinc-50/60 px-4 py-8 text-center hover:border-emerald-300 hover:bg-emerald-50/30">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white ring-1 ring-zinc-200">
+              <Camera size={20} className="text-zinc-400" />
+            </span>
+            <span className="text-sm font-medium text-zinc-700">{file ? file.name : 'Choisir une photo du visage'}</span>
+            <span className="text-xs text-zinc-400">Visage de face, bien éclairé</span>
             <input
-              type="file" accept="image/*" required
+              type="file" accept="image/*"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="w-full text-sm"
+              className="sr-only"
             />
-          </div>
-          {error && <p className="text-xs text-red-500 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50">Annuler</button>
-            <button type="submit" disabled={isPending} className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50">
-              {isPending ? 'Envoi...' : 'Mettre à jour'}
-            </button>
-          </div>
+          </label>
+          {error && <ProfileNotice tone="red">{error}</ProfileNotice>}
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -922,16 +988,17 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
   ]
 
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5">
-      <h2 className="text-sm font-semibold text-zinc-700 mb-4 flex items-center gap-2"><Camera size={14} /> Photo et documents</h2>
+    <div className={CARD}>
+      <CardHeader icon={Camera} title="Photo et documents" subtitle="Photo du badge, acte de naissance, fiche d’inscription" />
+      <div className="p-5">
       <div className="flex items-start gap-4">
-        <div className="w-20 h-20 rounded-xl overflow-hidden flex-shrink-0">
+        <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 ring-1 ring-zinc-200">
           <StudentCardPhoto photoUrl={photoUrl ?? null} firstName={firstName} lastName={lastName} />
         </div>
         <div className="flex-1 min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 text-xs text-zinc-600 hover:bg-zinc-50 cursor-pointer">
-              <Upload size={11} />
+              <Upload size={16} />
               {uploadingPhoto ? 'Envoi...' : 'Changer la photo'}
               <input type="file" accept="image/*" className="hidden" disabled={uploadingPhoto} onChange={handlePhotoChange} />
             </label>
@@ -941,7 +1008,7 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
               onClick={() => setWebcamOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
             >
-              <Camera size={11} />
+              <Camera size={16} />
               Webcam
             </button>
           </div>
@@ -953,7 +1020,7 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
                 onClick={() => setDeleteTarget({ publicId, label: 'Photo élève' })}
                 className="flex items-center gap-1 text-xs text-red-600 hover:text-red-700"
               >
-                <Trash2 size={11} /> Supprimer
+                <Trash2 size={16} /> Supprimer
               </button>
             ) : null
           })()}
@@ -967,13 +1034,13 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
         onCapture={handleWebcamCapture}
       />
 
-      <div className="mt-4 pt-4 border-t border-zinc-50 space-y-3">
+      <div className="mt-5 divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200/70">
         {documents.map((doc) => {
           const publicId = extractCloudinaryPublicId(doc.url)
           return (
-            <div key={doc.type} className="flex items-center justify-between gap-2">
+            <div key={doc.type} className="flex items-center justify-between gap-2 px-4 py-3">
               <div className="flex items-center gap-2 min-w-0">
-                <FileImage size={13} className="text-zinc-400 flex-shrink-0" />
+                <FileImage size={16} className="text-zinc-400 flex-shrink-0" />
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-zinc-700 truncate">{doc.label}</p>
                   {doc.url ? (
@@ -987,7 +1054,7 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-200 text-[11px] text-zinc-600 hover:bg-zinc-50 cursor-pointer">
-                  <Upload size={10} />
+                  <Upload size={16} />
                   {uploadingDocument ? '...' : 'Téléverser'}
                   <input type="file" className="hidden" disabled={uploadingDocument} onChange={handleDocumentChange(doc.type)} />
                 </label>
@@ -997,13 +1064,14 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
                     onClick={() => setDeleteTarget({ publicId, label: doc.label })}
                     className="p-1 rounded-lg border border-red-100 text-red-600 hover:bg-red-50"
                   >
-                    <Trash2 size={11} />
+                    <Trash2 size={16} />
                   </button>
                 )}
               </div>
             </div>
           )
         })}
+      </div>
       </div>
 
       <ConfirmDialog
@@ -1023,9 +1091,30 @@ function PhotoDocumentsCard({ studentId, firstName, lastName, photoUrl, birthCer
 
 function DossierCheck({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <div className={cn('flex items-center gap-2 p-3 rounded-xl', ok ? 'bg-emerald-50' : 'bg-zinc-50')}>
-      {ok ? <CheckCircle2 size={14} className="text-emerald-600" /> : <XCircle size={14} className="text-zinc-300" />}
-      <span className={cn('text-xs font-medium', ok ? 'text-emerald-700' : 'text-zinc-400')}>{label}</span>
+    <div
+      className={cn(
+        'flex items-center gap-2 rounded-xl px-3 py-2.5 ring-1',
+        ok ? 'bg-emerald-50/70 ring-emerald-100' : 'bg-zinc-50 ring-zinc-100',
+      )}
+    >
+      {ok ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600" /> : <XCircle size={16} className="shrink-0 text-zinc-300" />}
+      <span className={cn('text-xs font-medium leading-tight', ok ? 'text-emerald-800' : 'text-zinc-500')}>{label}</span>
+    </div>
+  )
+}
+
+function PresenceStat({ label, value, tone }: { label: string; value: number; tone: 'emerald' | 'amber' | 'red' }) {
+  const tones = {
+    emerald: { text: 'text-emerald-700', box: 'bg-emerald-50 ring-emerald-200', icon: CheckCircle2 },
+    amber: { text: 'text-amber-700', box: 'bg-amber-50 ring-amber-200', icon: Clock },
+    red: { text: 'text-red-700', box: 'bg-red-50 ring-red-200', icon: XCircle },
+  }
+  const { text, box, icon: Icon } = tones[tone]
+  return (
+    <div className={cn('rounded-xl px-3 py-2.5 text-center ring-1 ring-inset', box)}>
+      <Icon className={cn('mx-auto h-4 w-4', text)} aria-hidden />
+      <p className={cn('mt-1 text-lg font-bold leading-none tabular-nums', text)}>{value}</p>
+      <p className="mt-1 text-[11px] font-medium text-zinc-600">{label}</p>
     </div>
   )
 }
@@ -1034,7 +1123,7 @@ export default function StudentDetailPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-zinc-50 p-8 space-y-4 max-w-4xl mx-auto">
+        <div className="min-h-screen bg-zinc-50 p-4 sm:p-8 space-y-4 max-w-6xl mx-auto">
           <div className="h-8 w-48 rounded-xl bg-zinc-200 animate-pulse" />
           <div className="h-48 rounded-xl bg-zinc-200 animate-pulse" />
           <div className="h-64 rounded-xl bg-zinc-200 animate-pulse" />
@@ -1055,6 +1144,11 @@ function StudentDetailPageContent() {
   const { user } = useAuth()
   const deskOnly = isItDesk(user?.role)
   const studentId = Number(id)
+  // Catégorie d'élève (Ancien, Nouveau…) : badge seulement si l'école en utilise.
+  const categoryDisplay = useStudentCategoryDisplay()
+  // Catégorie sans tarif dans la classe : l'élève paie le tarif par défaut (alerte, sans blocage).
+  const { index: unpricedIndex } = useUnpricedStudents(categoryDisplay.show)
+  const unpricedEntry = unpricedIndex.get(studentId)
 
   const {
     data: student,
@@ -1109,11 +1203,24 @@ function StudentDetailPageContent() {
   } | null>(null)
 
   const docParam = searchParams.get('doc')
+  const [tab, setTab] = useState<ProfileTab>(docParam === 'pickup' ? 'sortie' : 'dossier')
+
+  /** Ouvre un onglet puis fait défiler jusqu'au bloc demandé (une fois l'onglet affiché). */
+  function openTab(next: ProfileTab, anchorId?: string) {
+    setTab(next)
+    if (anchorId) {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth' })),
+      )
+    }
+  }
+
   useEffect(() => {
     if (docParam === 'exit') setShowExitCertificate(true)
     if (docParam === 'summons') setShowParentSummons(true)
     if (docParam === 'pass') setShowExitPass(true)
     if (docParam === 'pickup') {
+      setTab('sortie')
       requestAnimationFrame(() => document.getElementById('pickup-adults')?.scrollIntoView({ behavior: 'smooth' }))
     }
   }, [docParam])
@@ -1293,10 +1400,28 @@ function StudentDetailPageContent() {
 
   if (isPending) {
     return (
-      <div className="min-h-screen bg-zinc-50 p-8 space-y-4 max-w-4xl mx-auto">
-        <Sk className="h-8 w-48" />
-        <Sk className="h-48" />
-        <Sk className="h-64" />
+      <div className="min-h-screen bg-zinc-50">
+        <div className="h-28 sm:h-32 bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-600" />
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 pb-8">
+          <div className="-mt-12 sm:-mt-14 flex items-end gap-4">
+            <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-2xl bg-zinc-200 ring-4 ring-white animate-pulse" />
+            <div className="space-y-2 pb-1">
+              <Sk className="h-7 w-56" />
+              <Sk className="h-5 w-72" />
+            </div>
+          </div>
+          <Sk className="h-20" />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 space-y-5">
+              <Sk className="h-12" />
+              <Sk className="h-80" />
+            </div>
+            <div className="space-y-5">
+              <Sk className="h-40" />
+              <Sk className="h-40" />
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
@@ -1376,84 +1501,160 @@ function StudentDetailPageContent() {
 
   const actionPending = securityMutation.isPending || toggleLockMutation.isPending
 
+  const financiallyClear = deskOnly ? (dossierItem?.isFinanciallyCleared ?? debtAmount <= 0) : debtAmount <= 0
+  const completion = Math.max(0, Math.min(100, Math.round(dossierItem?.completionRate ?? 0)))
+  const academicYearLabel = student.academicYear ?? enrollmentDetail?.academicYear
+  const schoolDisplayName = branding?.name?.trim() || student.schoolName?.trim() || null
+  const genderLabel =
+    student.gender === 'M' || student.gender === 'MALE'
+      ? 'Masculin'
+      : student.gender === 'F' || student.gender === 'FEMALE'
+        ? 'Féminin'
+        : student.gender
+
   return (
     <div className="min-h-screen bg-zinc-50">
+      {/* ── En-tête ─────────────────────────────────────────────────────── */}
       <motion.div
-        className="bg-white border-b border-zinc-200"
+        className="bg-white border-b border-zinc-200/70"
         initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}
       >
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
-          <div className="flex items-start gap-3 sm:gap-4">
+        {/* Bandeau */}
+        <div className="relative h-28 sm:h-32 overflow-hidden bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-600">
+          <div className="pointer-events-none absolute -right-12 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+          <div className="pointer-events-none absolute left-1/3 -bottom-24 h-56 w-56 rounded-full bg-teal-300/20 blur-2xl" />
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '18px 18px' }}
+          />
+          <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 flex items-center justify-between gap-3">
             <button
+              type="button"
               onClick={() => router.back()}
-              className="mt-1 p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-400 transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-white/25 backdrop-blur hover:bg-white/25 transition-colors"
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size={16} /> Retour aux élèves
             </button>
-            <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl overflow-hidden flex-shrink-0 ring-1 ring-zinc-200">
-              <StudentCardPhoto
-                photoUrl={student.photoUrl ?? null}
-                firstName={student.prenom || student.firstName}
-                lastName={student.lastName}
+            {schoolDisplayName && (
+              <p className="hidden sm:flex items-center gap-1.5 truncate text-xs font-medium text-emerald-50/90">
+                <GraduationCap size={16} /> {schoolDisplayName}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-5">
+          <div className="-mt-12 sm:-mt-14 flex flex-col gap-4 md:flex-row md:items-start">
+            <div className="relative h-24 w-24 sm:h-28 sm:w-28 shrink-0">
+              <div className="h-full w-full overflow-hidden rounded-2xl bg-white ring-4 ring-white shadow-lg">
+                <StudentCardPhoto
+                  photoUrl={student.photoUrl ?? null}
+                  firstName={student.prenom || student.firstName}
+                  lastName={student.lastName}
+                />
+              </div>
+              <span
+                className={cn(
+                  'absolute -bottom-1 -right-1 h-5 w-5 rounded-full ring-4 ring-white',
+                  student.status === 'ACTIVE' ? 'bg-emerald-500' : student.status === 'SUSPENDED' ? 'bg-red-500' : 'bg-zinc-300',
+                )}
+                title={sc.label}
+                aria-hidden
               />
             </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-900 break-words">
-                {studentDisplayName}
-              </h1>
-              <p className="text-sm text-zinc-500 mt-0.5 break-words">
-                {[
-                  student.className || 'Classe à compléter',
-                  student.academicYear || enrollmentDetail?.academicYear || 'Année à compléter',
-                  ageLabel(student.dateOfBirth),
-                  student.placeOfBirth,
-                ].filter(Boolean).join(' · ')}
-              </p>
-              <p className="text-sm mt-1">
-                {student.parentName ? (
-                  <span className="text-zinc-700">
-                    {student.parentName}{student.parentPhone ? ` · ${student.parentPhone}` : ''}
-                  </span>
-                ) : (
-                  <span className="text-zinc-400">Tuteur à compléter</span>
-                )}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                {student.matricule && (
-                  <p className="text-xs font-mono text-zinc-400">{student.matricule}</p>
-                )}
-                <NumeroCourtBadge numeroCourt={student.numeroCourt} />
+
+            <div className="min-w-0 flex-1 md:pt-16">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 break-words">
+                    {studentDisplayName}
+                  </h1>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <GlancePill
+                      icon={student.status === 'SUSPENDED' ? Ban : UserCheck}
+                      label={sc.label}
+                      tone={student.status === 'ACTIVE' ? 'ok' : student.status === 'SUSPENDED' ? 'bad' : 'neutral'}
+                    />
+                    {categoryDisplay.show && (
+                      <StudentCategoryBadge
+                        size="md"
+                        code={student.studentCategory}
+                        label={categoryDisplay.labelFor(student.studentCategory, student.studentCategoryName)}
+                      />
+                    )}
+                    {categoryDisplay.show && student.studentCategoryNeedsReview && <NeedsReviewBadge />}
+                    <GlancePill
+                      icon={Wallet}
+                      label={financiallyClear ? 'En ordre' : deskOnly ? 'Dette' : `Dette ${fmtMoney(debtAmount)}`}
+                      tone={financiallyClear ? 'ok' : 'bad'}
+                    />
+                    <GlancePill icon={Clock} {...todayPresenceLabel(student.lastPresence, student.lastPresenceStatus)} />
+                    <GlancePill
+                      icon={FileCheck}
+                      label={dossierItem?.completionRate == null ? 'Dossier' : `Dossier ${completion} %`}
+                      tone={completion >= 80 ? 'ok' : completion > 0 ? 'warn' : 'neutral'}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdminProfile(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                >
+                  <FileEdit size={16} /> Mettre à jour le dossier
+                </button>
               </div>
+            </div>
+          </div>
+
+            <div className="mt-5 space-y-4">
+              {unpricedEntry && <UnpricedAlert entry={unpricedEntry} studentId={studentId} />}
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl border border-zinc-200/70 bg-zinc-50/60 px-5 py-4 sm:grid-cols-3 lg:grid-cols-6">
+                <HeaderFact label="Classe" icon={GraduationCap}>
+                  {student.className || <span className="font-normal italic text-zinc-400">À compléter</span>}
+                </HeaderFact>
+                <HeaderFact label="Année scolaire" icon={Clock}>
+                  {academicYearLabel || <span className="font-normal italic text-zinc-400">À compléter</span>}
+                </HeaderFact>
+                <HeaderFact label="Âge" icon={Cake}>
+                  {ageLabel(student.dateOfBirth) ?? <span className="font-normal italic text-zinc-400">—</span>}
+                </HeaderFact>
+                <HeaderFact label="Matricule" icon={Fingerprint}>
+                  {student.matricule
+                    ? <span className="font-mono">{student.matricule}</span>
+                    : <span className="font-normal italic text-zinc-400">—</span>}
+                </HeaderFact>
+                <HeaderFact label="N° court" icon={Hash}>
+                  {student.numeroCourt != null
+                    ? <NumeroCourtBadge numeroCourt={student.numeroCourt} />
+                    : <span className="font-normal italic text-zinc-400">—</span>}
+                </HeaderFact>
+                <HeaderFact label="Parent / tuteur" icon={Phone}>
+                  {student.parentName ? (
+                    <span title={student.parentPhone ?? undefined}>
+                      {student.parentName}
+                      {student.parentPhone && (
+                        <span className="block truncate text-xs font-normal text-zinc-500">{student.parentPhone}</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="font-normal italic text-zinc-400">À compléter</span>
+                  )}
+                </HeaderFact>
+              </dl>
+
               {(student.bloodGroup || student.allergies) && (
-                <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-800 ring-1 ring-red-100 break-words">
-                  Urgence
-                  {student.bloodGroup ? ` · Groupe ${student.bloodGroup}` : ''}
-                  {student.allergies ? ` · ${student.allergies}` : ''}
+                <p className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-800 ring-1 ring-red-100 break-words">
+                  <ShieldAlert size={16} className="mt-px shrink-0 text-red-500" />
+                  <span>
+                    Urgence
+                    {student.bloodGroup ? ` · Groupe ${student.bloodGroup}` : ''}
+                    {student.allergies ? ` · ${student.allergies}` : ''}
+                  </span>
                 </p>
               )}
-              <div className="flex flex-wrap items-center gap-2 mt-3">
-                <GlancePill
-                  label={sc.label}
-                  tone={student.status === 'ACTIVE' ? 'ok' : student.status === 'SUSPENDED' ? 'bad' : 'neutral'}
-                />
-                <GlancePill
-                  label={
-                    (deskOnly ? (dossierItem?.isFinanciallyCleared ?? debtAmount <= 0) : debtAmount <= 0)
-                      ? 'En ordre'
-                      : deskOnly
-                        ? 'Dette'
-                        : `Dette ${fmtMoney(debtAmount)}`
-                  }
-                  tone={(deskOnly ? (dossierItem?.isFinanciallyCleared ?? debtAmount <= 0) : debtAmount <= 0) ? 'ok' : 'bad'}
-                />
-                <GlancePill {...todayPresenceLabel(student.lastPresence, student.lastPresenceStatus)} />
-                <GlancePill
-                  label={dossierItem?.completionRate == null ? 'Dossier' : `Dossier ${Math.round(dossierItem.completionRate)} %`}
-                  tone={(dossierItem?.completionRate ?? 0) >= 80 ? 'ok' : (dossierItem?.completionRate ?? 0) > 0 ? 'warn' : 'neutral'}
-                />
-              </div>
+
               <StudentFinanceBadges
-                className="mt-2"
                 debtAmount={debtAmount > 0 ? debtAmount : undefined}
                 isPaymentLocked={student.isPaymentLocked}
                 activeMoratoriumId={student.activeMoratoriumId ?? enrollmentDetail?.activeMoratoriumId}
@@ -1461,471 +1662,525 @@ function StudentDetailPageContent() {
                 scholarshipPercent={student.scholarshipPercent ?? enrollmentDetail?.scholarshipPercent}
               />
             </div>
-          </div>
         </div>
       </motion.div>
 
-      <div className="max-w-4xl mx-auto px-8 py-6 space-y-5">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
 
-        {cardData && (
-          <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-zinc-100">
-              <div className="flex items-center gap-2 min-w-0">
-                <CreditCard size={14} className="text-emerald-600 flex-shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-800">Aperçu badge scolaire</p>
-                  <p className="text-[11px] text-zinc-400">Format CR80 · vérifiez avant d&apos;imprimer</p>
+          {/* ── Colonne principale : onglets ─────────────────────────────── */}
+          <div className="lg:col-span-2 space-y-5 min-w-0">
+            <nav
+              role="tablist"
+              aria-label="Sections de la fiche élève"
+              className="sticky top-0 z-20 flex gap-1 overflow-x-auto rounded-2xl border border-zinc-200/70 bg-white/90 p-1 shadow-sm backdrop-blur"
+            >
+              {PROFILE_TABS.map((t) => {
+                const active = tab === t.id
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(t.id)}
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors',
+                      active ? 'bg-emerald-600 text-white shadow-sm' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
+                    )}
+                  >
+                    <t.icon size={16} />
+                    {t.label}
+                  </button>
+                )
+              })}
+            </nav>
+
+            {/* Dossier */}
+            {tab === 'dossier' && (
+              <>
+                <div className={CARD}>
+                  <CardHeader
+                    icon={User}
+                    tone="emerald"
+                    title="Dossier élève"
+                    subtitle="État civil, scolarité, contacts et santé"
+                    action={
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminProfile(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                      >
+                        <FileEdit size={16} /> Mettre à jour
+                      </button>
+                    }
+                  />
+                  <div className="divide-y divide-zinc-100">
+                    <FieldGroup icon={User} title="État civil & identité">
+                      <Field label="Nom complet" value={formatRdcFullName(student)} wide />
+                      <Field label="Nom" value={identity.nom} />
+                      <Field label="Postnom" value={identity.postnom} />
+                      <Field label="Prénom" value={identity.prenom} />
+                      <Field label="Prénom d'usage" value={identity.prenomUsage} skipEmpty />
+                      <Field label="Genre" value={genderLabel} />
+                      <Field
+                        label="Date de naissance"
+                        value={student.dateOfBirth ? new Date(student.dateOfBirth).toLocaleDateString('fr-FR') : undefined}
+                      />
+                      <Field label="Lieu de naissance" value={student.placeOfBirth} />
+                      <Field label="Nationalité" value={student.nationality} />
+                      <Field label="Adresse" value={student.address} />
+                    </FieldGroup>
+
+                    <FieldGroup icon={Briefcase} title="Scolarité & contact">
+                      <Field label="Classe" value={student.className} />
+                      <Field label="Année scolaire" value={academicYearLabel} />
+                      <Field label="Matricule" value={student.matricule} mono />
+                      {categoryDisplay.show && (
+                        <div className="min-w-0">
+                          <dt className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">Catégorie d&apos;élève</dt>
+                          <dd className="mt-1">
+                            <StudentCategoryBadge
+                              size="md"
+                              code={student.studentCategory}
+                              label={categoryDisplay.labelFor(student.studentCategory, student.studentCategoryName) ?? '—'}
+                            />
+                          </dd>
+                        </div>
+                      )}
+                      <Field label="Email élève" value={student.email} />
+                      <Field label="Téléphone" value={student.phone} />
+                    </FieldGroup>
+
+                    <FieldGroup icon={Contact} title="Parent / tuteur">
+                      <Field label="Parent / tuteur" value={student.parentName ?? student.emergencyContactName} />
+                      <Field label="Tél. parent" value={student.parentPhone ?? student.emergencyContactPhone} />
+                      <Field label="Email parent" value={student.parentEmail} />
+                    </FieldGroup>
+
+                    <FieldGroup icon={HeartPulse} title="Biométrie & santé">
+                      <Field
+                        label="Biométrie"
+                        value={labelBiometricStatus(student.biometricStatus ?? enrollmentDetail?.biometricStatus)}
+                        action={
+                          <button
+                            type="button"
+                            onClick={() => setShowBiometricsUpdate(true)}
+                            className="shrink-0 text-xs font-medium text-emerald-700 hover:text-emerald-800"
+                          >
+                            Mettre à jour
+                          </button>
+                        }
+                      />
+                      <Field label="Groupe sanguin" value={student.bloodGroup} />
+                      <Field label="Allergies" value={student.allergies} />
+                      <Field label="Notes médicales" value={student.medicalNotes} wide />
+                    </FieldGroup>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={handleDownloadCard}
-                  disabled={downloadingCard || !cardExportReady}
-                  className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors"
-                >
-                  {downloadingCard ? <Loader2 size={12} className="animate-spin" /> : <FileDown size={12} />}
-                  PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrintCard}
-                  disabled={!cardExportReady}
-                  className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-semibold border border-zinc-200 text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 transition-colors"
-                >
-                  <Printer size={12} />
-                  Imprimer
-                </button>
-              </div>
-            </div>
-            <div className="flex justify-center p-5 overflow-x-auto bg-zinc-50/70">
-              <LazyStudentCard
-                data={cardData}
-                preview
-                onCardElement={handleCardElement}
-                onReady={(s) => setCardExportReady(s.canDownload)}
-              />
-            </div>
-          </div>
-        )}
 
-        <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] px-4 py-3">
-          <p className="text-sm font-semibold text-zinc-800 mb-2">Documents de guichet</p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleDownloadCertificate}
-              disabled={downloadingCertificate || student.status !== 'ACTIVE'}
-              className={deskDocButtonClass()}
-            >
-              {downloadingCertificate ? <Loader2 size={12} className="animate-spin" /> : <FileCheck size={12} />}
-              Attestation
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadFiche}
-              disabled={downloadingFiche || student.status !== 'ACTIVE'}
-              className={deskDocButtonClass()}
-            >
-              {downloadingFiche ? <Loader2 size={12} className="animate-spin" /> : <FileEdit size={12} />}
-              Fiche d’inscription
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadAttendance}
-              disabled={downloadingAttendance || student.status !== 'ACTIVE'}
-              className={deskDocButtonClass()}
-            >
-              {downloadingAttendance ? <Loader2 size={12} className="animate-spin" /> : <Clock size={12} />}
-              Présence
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowExitCertificate(true)}
-              disabled={!student.matricule || student.status === 'PENDING_ENROLLMENT' || student.status === 'DELETED'}
-              className={deskDocButtonClass()}
-            >
-              <FileMinus size={12} />
-              Radiation
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowParentSummons(true)}
-              disabled={!student.matricule || student.status === 'PENDING_ENROLLMENT' || student.status === 'DELETED'}
-              className={deskDocButtonClass()}
-            >
-              <Mail size={12} />
-              Convocation
-            </button>
-            <button
-              type="button"
-              onClick={() => document.getElementById('pickup-adults')?.scrollIntoView({ behavior: 'smooth' })}
-              className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700"
-            >
-              <Contact size={12} />
-              Cartes parent
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                document.getElementById('administrative-career')?.scrollIntoView({ behavior: 'smooth' })
-              }
-              className={deskDocButtonClass()}
-            >
-              <Briefcase size={12} />
-              Orientation
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowExitPass(true)}
-              disabled={student.status !== 'ACTIVE'}
-              className={deskDocButtonClass()}
-            >
-              <DoorOpen size={12} />
-              Sortie
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-
-          <div className="lg:col-span-2 space-y-4">
-            <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5 space-y-5">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-zinc-700 flex items-center gap-2">
-                  <User size={14} /> Dossier élève
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setShowAdminProfile(true)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800"
-                >
-                  <FileEdit size={12} /> Mettre à jour
-                </button>
-              </div>
-
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 mb-1">
-                  État civil &amp; identité
-                </h3>
-                <InfoRow label="Nom complet" value={formatRdcFullName(student)} />
-                <InfoRow label="Nom" value={identity.nom} />
-                <InfoRow label="Postnom" value={identity.postnom} />
-                <InfoRow label="Prénom" value={identity.prenom} />
-                <InfoRow label="Prénom d'usage" value={identity.prenomUsage} skipEmpty />
-                <InfoRow
-                  label="Genre"
-                  value={
-                    student.gender === 'M' || student.gender === 'MALE'
-                      ? 'Masculin'
-                      : student.gender === 'F' || student.gender === 'FEMALE'
-                        ? 'Féminin'
-                        : student.gender
-                  }
-                />
-                <InfoRow
-                  label="Date de naissance"
-                  value={
-                    student.dateOfBirth
-                      ? new Date(student.dateOfBirth).toLocaleDateString('fr-FR')
-                      : undefined
-                  }
-                />
-                <InfoRow label="Lieu de naissance" value={student.placeOfBirth} />
-                <InfoRow label="Nationalité" value={student.nationality} />
-                <InfoRow label="Adresse" value={student.address} />
-              </section>
-
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 mb-1">
-                  Scolarité &amp; année
-                </h3>
-                <InfoRow label="Classe" value={student.className} />
-                <InfoRow
-                  label="Année scolaire"
-                  value={student.academicYear ?? enrollmentDetail?.academicYear}
-                />
-                <InfoRow label="Email élève" value={student.email} />
-                <InfoRow label="Téléphone" value={student.phone} />
-              </section>
-
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 mb-1">
-                  Parent / tuteur
-                </h3>
-                <InfoRow
-                  label="Parent/Tuteur"
-                  value={student.parentName ?? student.emergencyContactName}
-                />
-                <InfoRow
-                  label="Tél. parent"
-                  value={student.parentPhone ?? student.emergencyContactPhone}
-                />
-                <InfoRow label="Email parent" value={student.parentEmail} />
-              </section>
-
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400 mb-1">
-                  Biométrie &amp; santé
-                </h3>
-                <InfoRow
-                  label="Biométrie"
-                  value={labelBiometricStatus(
-                    student.biometricStatus ?? enrollmentDetail?.biometricStatus,
-                  )}
-                  action={
-                    <button
-                      type="button"
-                      onClick={() => setShowBiometricsUpdate(true)}
-                      className="text-xs font-medium text-emerald-700 hover:text-emerald-800 flex-shrink-0"
-                    >
-                      Mettre à jour
-                    </button>
-                  }
-                />
-                <InfoRow label="Groupe sanguin" value={student.bloodGroup} />
-                <InfoRow label="Allergies" value={student.allergies} />
-                <InfoRow label="Notes médicales" value={student.medicalNotes} />
-              </section>
-            </div>
-
-            <PhotoDocumentsCard
-              studentId={studentId}
-              firstName={identity.prenom || student.firstName}
-              lastName={identity.nom || student.lastName}
-              photoUrl={student.photoUrl}
-              birthCertificateUrl={student.birthCertificateUrl}
-              enrollmentFormUrl={student.enrollmentFormUrl}
-            />
-
-            <StudentInfirmaryPanel studentId={studentId} />
-            <PickupAdultsPanel studentId={studentId} />
-            <StudentGuardiansPanel studentId={studentId} />
-            <StudentClassTransferPanel
-              studentId={studentId}
-              currentClassId={student.classId}
-              currentClassName={student.className}
-            />
-            <StudentCampusTransferPanel
-              studentId={studentId}
-              currentSchoolId={student.schoolId}
-              currentSchoolName={
-                branding?.name?.trim() || student.schoolName?.trim() || null
-              }
-            />
-            <StudentAdministrativeCareerPanel
-              studentId={studentId}
-              studentName={formatRdcFullName(student)}
-              schoolName={
-                branding?.name?.trim() || student.schoolName?.trim() || 'Établissement scolaire'
-              }
-            />
-            <RevokeIssuedDocumentPanel />
-
-            {enrollmentDetail?.enrollments && enrollmentDetail.enrollments.length > 0 && (
-              <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5">
-                <h2 className="text-sm font-semibold text-zinc-700 mb-4">Inscriptions par session</h2>
-                <SessionEnrollmentsTable
-                  enrollments={enrollmentDetail.enrollments}
-                  onSync={handleSyncEnrollment}
-                  syncingId={syncingEnrollmentId}
-                />
-              </div>
+                <StudentGuardiansPanel studentId={studentId} />
+                <StudentInfirmaryPanel studentId={studentId} />
+              </>
             )}
 
-            <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5 space-y-5">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-zinc-700 flex items-center gap-2">
-                  <Wallet size={14} /> Finance
-                </h2>
-                {!deskOnly && (
-                <a
-                  href="/admin/finance/paiements"
-                  className="text-xs font-medium text-emerald-700 hover:text-emerald-800"
-                >
-                  Guichet paiements →
-                </a>
-                )}
-              </div>
-              {deskOnly ? (
-                <div className={cn(
-                  'rounded-xl p-4 border',
-                  dossier?.isFinanciallyCleared
-                    ? 'bg-emerald-50 border-emerald-100'
-                    : 'bg-red-50 border-red-100',
-                )}>
-                  <p className="text-[11px] uppercase tracking-wide text-zinc-500 mb-1">Situation</p>
-                  <p className="text-base font-semibold text-zinc-900">
-                    {dossier?.isFinanciallyCleared ? 'En ordre' : 'Dette en cours'}
-                  </p>
-                  <p className="text-xs text-zinc-500 mt-1">Les montants restent au service finance.</p>
-                </div>
-              ) : (
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { label: 'À payer', value: student.totalDue ?? enrollmentDetail?.totalFees, color: 'zinc' },
-                  { label: 'Payé', value: student.totalPaid ?? enrollmentDetail?.feesPaid, color: 'emerald' },
-                  { label: 'Solde', value: debtAmount || enrollmentDetail?.feesBalance, color: debtAmount > 0 ? 'red' : 'emerald' },
-                ].map(({ label, value, color }) => (
-                  <div key={label} className={cn('rounded-xl p-3',
-                    color === 'emerald' ? 'bg-emerald-50' : color === 'red' ? 'bg-red-50' : 'bg-zinc-50'
-                  )}>
-                    <p className="text-[11px] text-zinc-400 uppercase tracking-wide mb-1">{label}</p>
-                    <p className={cn('text-base font-bold tabular-nums',
-                      color === 'emerald' ? 'text-emerald-700' : color === 'red' ? 'text-red-700' : 'text-zinc-700'
-                    )}>
-                      {fmtMoney(Number(value ?? 0))}
-                    </p>
-                  </div>
-                ))}
-              </div>
-              )}
-
-              <div className="border-t border-zinc-100 pt-5 space-y-5">
-                <StudentFeeCategoriesCard
-                  studentId={studentId}
-                  sessionId={feeAttributionSessionId}
-                  readOnly={deskOnly}
-                />
-                <StudentCategoryCard
-                  studentId={studentId}
-                  currentCategory={student.studentCategory}
-                  currentCustomLabel={student.customCategoryLabel}
-                  scholarshipPercent={student.scholarshipPercent}
-                  sessionId={feeAttributionSessionId}
-                  readOnly={deskOnly}
-                />
-                <StudentFeeObligationsPanel
-                  studentId={studentId}
-                  sessionId={feeAttributionSessionId}
-                  hideAmounts={deskOnly}
-                />
-                <StudentFeeAssignmentPanel
-                  studentId={studentId}
-                  sessionId={feeAttributionSessionId}
-                  hideAmounts={deskOnly}
-                />
-                {!deskOnly && (
-                <StudentFinanceDashboard
-                  studentId={studentId}
-                  api="admin"
-                  allowPay={false}
-                  showNav={false}
-                  compactHeader
-                />
-                )}
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] overflow-hidden">
-              <div className="px-5 py-4 border-b border-zinc-100">
-                <h2 className="text-sm font-semibold text-zinc-700 flex items-center gap-2"><Clock size={14} /> Activité récente</h2>
-              </div>
-              {loadingActivity ? (
-                <div className="p-4 space-y-3">{[...Array(4)].map((_, i) => <Sk key={i} className="h-10" />)}</div>
-              ) : (activity as unknown[])?.length ? (
-                <div className="divide-y divide-zinc-50 max-h-72 overflow-y-auto">
-                  {((activity as unknown as Array<Record<string, unknown>>) ?? []).map((evt, index) => {
-                    const line = activitySentence(evt, index)
-                    return (
-                      <div key={line.key} className="px-5 py-3 flex items-start gap-3">
-                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-2 flex-shrink-0" />
-                        <p className="text-sm text-zinc-700">{line.text}</p>
+            {/* Finance */}
+            {tab === 'finance' && (
+              <>
+                <div className={CARD}>
+                  <CardHeader
+                    icon={Wallet}
+                    tone="emerald"
+                    title="Finance"
+                    subtitle={academicYearLabel ? `Année ${academicYearLabel}` : undefined}
+                    action={
+                      !deskOnly ? (
+                        <a
+                          href="/admin/finance/paiements"
+                          className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                        >
+                          Guichet paiements →
+                        </a>
+                      ) : undefined
+                    }
+                  />
+                  <div className="p-5 space-y-5">
+                    {deskOnly ? (
+                      <div className={cn(
+                        'rounded-xl p-4 ring-1',
+                        dossier?.isFinanciallyCleared ? 'bg-emerald-50 ring-emerald-100' : 'bg-red-50 ring-red-100',
+                      )}>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500 mb-1">Situation</p>
+                        <p className="text-base font-semibold text-zinc-900">
+                          {dossier?.isFinanciallyCleared ? 'En ordre' : 'Dette en cours'}
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1">Les montants restent au service finance.</p>
                       </div>
-                    )
-                  })}
-                </div>
-              ) : (
-                <div className="py-8 text-center text-sm text-zinc-400">Aucune activité</div>
-              )}
-            </div>
-          </div>
-          <div className="space-y-4">
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {[
+                          { label: 'À payer', value: student.totalDue ?? enrollmentDetail?.totalFees, color: 'zinc', icon: Receipt },
+                          { label: 'Payé', value: student.totalPaid ?? enrollmentDetail?.feesPaid, color: 'emerald', icon: CheckCircle2 },
+                          { label: 'Solde', value: debtAmount || enrollmentDetail?.feesBalance, color: debtAmount > 0 ? 'red' : 'emerald', icon: Scale },
+                        ].map(({ label, value, color, icon: TileIcon }) => (
+                          <div key={label} className={cn('rounded-xl px-4 py-3 ring-1 ring-inset transition-shadow hover:shadow-sm',
+                            color === 'emerald' ? 'bg-emerald-50 ring-emerald-200' : color === 'red' ? 'bg-red-50 ring-red-200' : 'bg-zinc-50 ring-zinc-200',
+                          )}>
+                            <p className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-600 uppercase tracking-wide">
+                              <TileIcon
+                                className={cn('h-4 w-4 shrink-0', color === 'emerald' ? 'text-emerald-600' : color === 'red' ? 'text-red-600' : 'text-zinc-500')}
+                                aria-hidden
+                              />
+                              {label}
+                            </p>
+                            <p className={cn('mt-1 text-xl font-bold tabular-nums',
+                              color === 'emerald' ? 'text-emerald-700' : color === 'red' ? 'text-red-700' : 'text-zinc-800',
+                            )}>
+                              {fmtMoney(Number(value ?? 0))}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
-            {dossierItem && (
-              <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-sm font-semibold text-zinc-700 flex items-center gap-2"><FileCheck size={14} /> Dossier</h2>
-                  <span className={cn('text-xs font-bold px-2 py-0.5 rounded-full',
-                    (dossierItem.completionRate ?? 0) >= 80 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                  )}>
-                    {dossierItem.completionRate ?? 0}%
-                  </span>
+                    <StudentCategoryCard
+                      studentId={studentId}
+                      currentCategory={student.studentCategory}
+                      currentCustomLabel={student.customCategoryLabel}
+                      scholarshipPercent={student.scholarshipPercent}
+                      sessionId={feeAttributionSessionId}
+                      readOnly={deskOnly}
+                    />
+                    <StudentFeeObligationsPanel
+                      studentId={studentId}
+                      sessionId={feeAttributionSessionId}
+                      hideAmounts={deskOnly}
+                    />
+                    <StudentFeeAssignmentPanel
+                      studentId={studentId}
+                      sessionId={feeAttributionSessionId}
+                      hideAmounts={deskOnly}
+                    />
+                    {!deskOnly && (
+                      <StudentFinanceDashboard
+                        studentId={studentId}
+                        api="admin"
+                        allowPay={false}
+                        showNav={false}
+                        compactHeader
+                      />
+                    )}
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <DossierCheck ok={!!dossierItem.hasPhoto} label="Photo" />
-                  <DossierCheck ok={!!dossierItem.hasBiometrics} label="Biométrie" />
-                  <DossierCheck ok={!!dossierItem.hasParentContact} label="Contact parent" />
-                  <DossierCheck ok={!!dossierItem.isFinanciallyCleared} label="Dégagé financièrement" />
+
+                {enrollmentDetail?.enrollments && enrollmentDetail.enrollments.length > 0 && (
+                  <div className={CARD}>
+                    <CardHeader icon={FileCheck} title="Inscriptions par session" />
+                    <div className="p-5">
+                      <SessionEnrollmentsTable
+                        enrollments={enrollmentDetail.enrollments}
+                        onSync={handleSyncEnrollment}
+                        syncingId={syncingEnrollmentId}
+                      />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Badge & pièces */}
+            {tab === 'badge' && (
+              <>
+                {cardData && (
+                  <div className={cn(CARD, 'overflow-hidden')}>
+                    <CardHeader
+                      icon={CreditCard}
+                      tone="emerald"
+                      title="Aperçu badge scolaire"
+                      subtitle="Format CR80 · vérifiez avant d’imprimer"
+                      action={
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleDownloadCard}
+                            disabled={downloadingCard || !cardExportReady}
+                            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60 transition-colors"
+                          >
+                            {downloadingCard ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}
+                            PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handlePrintCard}
+                            disabled={!cardExportReady}
+                            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold border border-zinc-200 text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 transition-colors"
+                          >
+                            <Printer size={16} />
+                            Imprimer
+                          </button>
+                        </div>
+                      }
+                    />
+                    <div className="flex justify-center p-6 overflow-x-auto bg-zinc-50/70">
+                      <LazyStudentCard
+                        data={cardData}
+                        preview
+                        onCardElement={handleCardElement}
+                        onReady={(s) => setCardExportReady(s.canDownload)}
+                      />
+                    </div>
+                  </div>
+                )}
+                <PhotoDocumentsCard
+                  studentId={studentId}
+                  firstName={identity.prenom || student.firstName}
+                  lastName={identity.nom || student.lastName}
+                  photoUrl={student.photoUrl}
+                  birthCertificateUrl={student.birthCertificateUrl}
+                  enrollmentFormUrl={student.enrollmentFormUrl}
+                />
+              </>
+            )}
+
+            {/* Récupération & sortie */}
+            {tab === 'sortie' && <PickupAdultsPanel studentId={studentId} />}
+
+            {/* Parcours & transferts */}
+            {tab === 'parcours' && (
+              <>
+                <StudentAdministrativeCareerPanel
+                  studentId={studentId}
+                  studentName={formatRdcFullName(student)}
+                  schoolName={schoolDisplayName || 'Établissement scolaire'}
+                />
+                <StudentClassTransferPanel
+                  studentId={studentId}
+                  currentClassId={student.classId}
+                  currentClassName={student.className}
+                />
+                <StudentCampusTransferPanel
+                  studentId={studentId}
+                  currentSchoolId={student.schoolId}
+                  currentSchoolName={schoolDisplayName}
+                />
+                <RevokeIssuedDocumentPanel />
+              </>
+            )}
+
+            {/* Activité */}
+            {tab === 'activite' && (
+              <div className={cn(CARD, 'overflow-hidden')}>
+                <CardHeader icon={Clock} title="Activité récente" subtitle="Présences, paiements et événements du dossier" />
+                {loadingActivity ? (
+                  <div className="p-5 space-y-3">{[...Array(4)].map((_, i) => <Sk key={i} className="h-10" />)}</div>
+                ) : (activity as unknown[])?.length ? (
+                  <ol className="max-h-[32rem] overflow-y-auto px-5 py-4">
+                    {((activity as unknown as Array<Record<string, unknown>>) ?? []).map((evt, index, all) => {
+                      const line = activitySentence(evt, index)
+                      return (
+                        <li key={line.key} className="relative flex gap-3 pb-4 last:pb-0">
+                          {index < all.length - 1 && (
+                            <span className="absolute left-[5px] top-4 bottom-0 w-px bg-zinc-200" aria-hidden />
+                          )}
+                          <span className="relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full border-2 border-white bg-emerald-500 ring-1 ring-emerald-200" />
+                          <p className="text-sm text-zinc-700">{line.text}</p>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                ) : (
+                  <div className="py-12 text-center">
+                    <Clock size={24} className="mx-auto mb-2 text-zinc-300" />
+                    <p className="text-sm text-zinc-400">Aucune activité</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* ── Colonne de droite : synthèse ─────────────────────────────── */}
+          <aside className="space-y-5 lg:sticky lg:top-4">
+            {dossierItem && (
+              <div className={CARD}>
+                <CardHeader
+                  icon={FileCheck}
+                  title="Complétude du dossier"
+                  action={
+                    <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ring-1',
+                      completion >= 80 ? 'bg-emerald-50 text-emerald-700 ring-emerald-100' : 'bg-amber-50 text-amber-700 ring-amber-100',
+                    )}>
+                      {completion} %
+                    </span>
+                  }
+                />
+                <div className="p-5 space-y-4">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100" role="progressbar" aria-valuenow={completion} aria-valuemin={0} aria-valuemax={100}>
+                    <div
+                      className={cn('h-full rounded-full transition-all', completion >= 80 ? 'bg-emerald-500' : 'bg-amber-400')}
+                      style={{ width: `${completion}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <DossierCheck ok={!!dossierItem.hasPhoto} label="Photo" />
+                    <DossierCheck ok={!!dossierItem.hasBiometrics} label="Biométrie" />
+                    <DossierCheck ok={!!dossierItem.hasParentContact} label="Contact parent" />
+                    <DossierCheck ok={!!dossierItem.isFinanciallyCleared} label="Dégagé financièrement" />
+                  </div>
                 </div>
               </div>
             )}
-            <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5">
-              <h2 className="text-sm font-semibold text-zinc-700 mb-3">Présence du mois</h2>
-              {student.monthPresenceRate == null ? (
-                <p className="text-sm text-zinc-400">Aucun pointage ce mois.</p>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-zinc-500">Taux</span>
-                    <span className="text-sm font-bold text-zinc-900 tabular-nums">{student.monthPresenceRate} %</span>
+
+            <div className={CARD}>
+              <CardHeader
+                icon={Clock}
+                title="Présence du mois"
+                action={
+                  student.monthPresenceRate != null ? (
+                    <span className="text-lg font-bold tabular-nums text-zinc-900">{student.monthPresenceRate} %</span>
+                  ) : undefined
+                }
+              />
+              <div className="p-5">
+                {student.monthPresenceRate == null ? (
+                  <p className="text-sm text-zinc-400">Aucun pointage ce mois.</p>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-100">
+                      <div
+                        className="h-full rounded-full bg-emerald-500"
+                        style={{ width: `${Math.max(0, Math.min(100, Number(student.monthPresenceRate)))}%` }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <PresenceStat label="Présences" value={student.monthPresent ?? 0} tone="emerald" />
+                      <PresenceStat label="Retards" value={student.monthLate ?? 0} tone="amber" />
+                      <PresenceStat label="Absences" value={student.monthAbsent ?? 0} tone="red" />
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-zinc-500">Présences</span>
-                    <span className="text-sm font-medium text-zinc-800 tabular-nums">{student.monthPresent ?? 0}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-zinc-500">Retards</span>
-                    <span className="text-sm font-medium text-zinc-800 tabular-nums">{student.monthLate ?? 0}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-zinc-500">Absences</span>
-                    <span className="text-sm font-medium text-zinc-800 tabular-nums">{student.monthAbsent ?? 0}</span>
-                  </div>
-                </div>
-              )}
-              {student.lastPresence && (
-                <p className="text-xs text-zinc-400 mt-3">
-                  Dernier pointage le {new Date(student.lastPresence).toLocaleDateString('fr-FR')}
-                </p>
-              )}
+                )}
+                {student.lastPresence && (
+                  <p className="text-xs text-zinc-400 mt-3">
+                    Dernier pointage le {new Date(student.lastPresence).toLocaleDateString('fr-FR')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className={CARD}>
+              <CardHeader icon={FileDown} title="Documents de guichet" />
+              <div className="grid grid-cols-2 gap-2 p-4">
+                <button
+                  type="button"
+                  onClick={handleDownloadCertificate}
+                  disabled={downloadingCertificate || student.status !== 'ACTIVE'}
+                  className={deskDocButtonClass()}
+                >
+                  {downloadingCertificate ? <Loader2 size={16} className="animate-spin" /> : <FileCheck size={16} />}
+                  Attestation
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadFiche}
+                  disabled={downloadingFiche || student.status !== 'ACTIVE'}
+                  className={deskDocButtonClass()}
+                >
+                  {downloadingFiche ? <Loader2 size={16} className="animate-spin" /> : <FileEdit size={16} />}
+                  Fiche d’inscription
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadAttendance}
+                  disabled={downloadingAttendance || student.status !== 'ACTIVE'}
+                  className={deskDocButtonClass()}
+                >
+                  {downloadingAttendance ? <Loader2 size={16} className="animate-spin" /> : <Clock size={16} />}
+                  Présence
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExitCertificate(true)}
+                  disabled={!student.matricule || student.status === 'PENDING_ENROLLMENT' || student.status === 'DELETED'}
+                  className={deskDocButtonClass()}
+                >
+                  <FileMinus size={16} />
+                  Radiation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowParentSummons(true)}
+                  disabled={!student.matricule || student.status === 'PENDING_ENROLLMENT' || student.status === 'DELETED'}
+                  className={deskDocButtonClass()}
+                >
+                  <Mail size={16} />
+                  Convocation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExitPass(true)}
+                  disabled={student.status !== 'ACTIVE'}
+                  className={deskDocButtonClass()}
+                >
+                  <DoorOpen size={16} />
+                  Sortie
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTab('parcours', 'administrative-career')}
+                  className={deskDocButtonClass()}
+                >
+                  <Briefcase size={16} />
+                  Orientation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTab('sortie', 'pickup-adults')}
+                  className="h-9 w-full flex items-center gap-2 px-3 rounded-xl text-xs font-semibold bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                >
+                  <Contact size={16} />
+                  Cartes parent
+                </button>
+              </div>
             </div>
 
             {!deskOnly && (
-            <div className="bg-white rounded-xl border border-zinc-200 shadow-[0_1px_4px_rgba(0,0,0,0.06)] p-5">
-              <h2 className="text-sm font-semibold text-zinc-700 mb-3 flex items-center gap-2">
-                <ShieldAlert size={14} className="text-red-500" /> Actions
-              </h2>
-              <div className="space-y-2">
-                {securityActions.map(({ key, kind, action, label, danger, currentlyLocked }) => (
-                  <button
-                    key={key}
-                    onClick={() => setPendingAction({
-                      key,
-                      kind,
-                      label,
-                      studentName: studentDisplayName,
-                      action,
-                      danger,
-                      currentlyLocked,
-                    })}
-                    disabled={actionPending}
-                    className={cn(
-                      'w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-medium transition-colors',
-                      danger
-                        ? 'border border-red-200 text-red-600 hover:bg-red-50'
-                        : 'border border-zinc-200 text-zinc-600 hover:bg-zinc-50',
-                    )}
-                  >
-                    {actionLoading === key && <Loader2 size={12} className="animate-spin" />}
-                    {label}
-                  </button>
-                ))}
+              <div className={CARD}>
+                <CardHeader icon={ShieldAlert} tone="red" title="Actions" subtitle="Compte et verrouillage du dossier" />
+                <div className="p-4 space-y-2">
+                  {securityActions.map(({ key, kind, action, label, danger, currentlyLocked }) => (
+                    <button
+                      key={key}
+                      onClick={() => setPendingAction({
+                        key,
+                        kind,
+                        label,
+                        studentName: studentDisplayName,
+                        action,
+                        danger,
+                        currentlyLocked,
+                      })}
+                      disabled={actionPending}
+                      className={cn(
+                        'w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-medium transition-colors',
+                        danger
+                          ? 'border border-red-200 text-red-600 hover:bg-red-50'
+                          : 'border border-zinc-200 text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      {actionLoading === key ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        (() => {
+                          const ActionIcon = kind === 'lock' ? (currentlyLocked ? Unlock : Lock) : action === 'BLOCK' ? Ban : UserCheck
+                          return <ActionIcon className="h-4 w-4 shrink-0" aria-hidden />
+                        })()
+                      )}
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
             )}
-
-          </div>
+          </aside>
         </div>
       </div>
 

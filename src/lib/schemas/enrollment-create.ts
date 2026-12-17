@@ -1,20 +1,15 @@
 import { z } from 'zod'
-import type { ClassListItem, CreateEnrollmentPayload, StudentCategory } from '@/types/admin'
+import type { ClassListItem, CreateEnrollmentPayload } from '@/types/admin'
 import { formatPhoneToE164, isValidInternationalPhone } from '@/lib/phone/validation'
 import { sectionRequiresOption, type SectionCycleRef } from '@/lib/academic/rdc-section-cycle'
 
-const studentCategoryEnum = z.enum([
-  'STANDARD',
-  'NEW_STUDENT',
-  'STAFF_CHILD',
-  'SCHOLARSHIP',
-  'SIBLING_DISCOUNT',
-]) satisfies z.ZodType<StudentCategory>
+/** Code d'une catégorie d'élève de l'école (Standard, Ancien, Nouveau…) — liste propre à l'école. */
+const studentCategoryCode = z.string().trim().min(1).max(120)
 
 const idField = (message: string) =>
   z.preprocess(
     (v) => (v === '' || v == null || v === 0 ? undefined : Number(v)),
-    z.number({ required_error: message }).positive(message),
+    z.number({ error: message }).positive(message),
   )
 
 const optionalIdField = z.preprocess(
@@ -29,7 +24,7 @@ export const enrollmentCreateSchema = z
     firstName: z.string().min(2, 'Prénom requis (min. 2 caractères)').max(80),
     /** Prénom administratif RDC — optionnel (repli backend sur firstName) */
     prenom: z.string().min(2).max(80).optional().or(z.literal('')),
-    gender: z.enum(['M', 'F', 'MALE', 'FEMALE'], { required_error: 'Genre requis' }),
+    gender: z.enum(['M', 'F', 'MALE', 'FEMALE'], { error: 'Genre requis' }),
     birthDate: z.string().optional().or(z.literal('')),
     sectionId: idField('Section requise'),
     /** Optionnel en maternelle / primaire — validé dynamiquement via context */
@@ -44,7 +39,7 @@ export const enrollmentCreateSchema = z
       .or(z.literal('')),
     matricule: z.string().min(10).optional().or(z.literal('')),
     status: z.enum(['ACTIVE', 'PENDING_ENROLLMENT']).default('ACTIVE'),
-    studentCategory: studentCategoryEnum.default('STANDARD'),
+    studentCategory: studentCategoryCode.default('STANDARD'),
     /** N° court 100–9999 — vide = auto à l’inscription */
     numeroCourt: z.preprocess(
       (v) => (v === '' || v == null ? undefined : Number(v)),

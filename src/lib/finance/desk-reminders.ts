@@ -95,3 +95,53 @@ export function planSelectedReminders<T extends SelectableReminder>(
   }
   return { reachable, missingPhone }
 }
+
+/** Ce que le serveur dit de la famille d'une ligne (liste guichet) ; absent d'un backend plus ancien. */
+export type ReminderHistoryRow = {
+  capReached?: boolean
+  remindersLast30Days?: number
+  lastReminderAt?: string | null
+  promiseActive?: { id: number; promisedDate: string } | null
+}
+
+export type ReminderPressureTone = 'calm' | 'warn' | 'cap'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function sinceLabel(iso: string, now: Date): string {
+  const days = Math.max(0, Math.floor((now.getTime() - Date.parse(iso)) / DAY_MS))
+  if (days === 0) return 'aujourd’hui'
+  if (days === 1) return 'hier'
+  return `il y a ${days} jours`
+}
+
+/**
+ * Relances déjà reçues par la famille : « 3 relances / 30 j · dernière il y a 2 jours ».
+ * `warn` à une relance du plafond, `cap` plafond atteint. `null` si le serveur ne renvoie rien.
+ */
+export function reminderPressure(
+  row: ReminderHistoryRow,
+  maxPer30Days: number | null | undefined,
+  now = new Date(),
+): { label: string; tone: ReminderPressureTone } | null {
+  if (row.remindersLast30Days == null) return null
+  const used = row.remindersLast30Days
+  const count = used === 0 ? 'Aucune relance sur 30 j' : `${used} relance${used > 1 ? 's' : ''} / 30 j`
+  const last = row.lastReminderAt ? `dernière ${sinceLabel(row.lastReminderAt, now)}` : 'jamais relancée'
+  const label = used === 0 && !row.lastReminderAt ? 'Jamais relancée' : `${count} · ${last}`
+  if (row.capReached) return { label: `Plafond atteint · ${label}`, tone: 'cap' }
+  if (maxPer30Days != null && used >= maxPer30Days - 1 && used > 0) return { label, tone: 'warn' }
+  return { label, tone: 'calm' }
+}
+
+/** Avertissement avant un envoi groupé : familles au plafond ou en promesse. `null` si rien à signaler. */
+export function bulkReminderWarning(rows: readonly ReminderHistoryRow[]): string | null {
+  const capped = rows.filter((row) => row.capReached).length
+  const promised = rows.filter((row) => row.promiseActive).length
+  if (capped === 0 && promised === 0) return null
+  const parts = [
+    capped ? `${capped} famille${capped > 1 ? 's ont' : ' a'} déjà atteint le plafond de relances (l’envoi comptera quand même)` : null,
+    promised ? `${promised} famille${promised > 1 ? 's ont' : ' a'} une promesse de paiement en cours` : null,
+  ].filter(Boolean)
+  return `${parts.join(' ; ')}.\n\nEnvoyer quand même ?`
+}

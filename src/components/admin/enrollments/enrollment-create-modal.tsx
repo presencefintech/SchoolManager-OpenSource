@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Controller, useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodOutputResolver } from '@/lib/forms/zod-form-resolver'
 import { motion } from 'framer-motion'
-import { Camera, Loader2, X, UserPlus, GraduationCap, Heart, Wallet, Info, Plus, Users, FileText } from 'lucide-react'
+import { Camera, Loader2, X, UserPlus, GraduationCap, Heart, Wallet, Info, Plus, Users, FileText, AlertTriangle, ChevronDown, ListPlus } from 'lucide-react'
 import { StudentPhotoCapture } from '@/components/students/StudentPhotoCapture'
 import { cn } from '@/lib/utils'
 import {
@@ -19,6 +19,16 @@ import {
   type StructureRef,
 } from '@/lib/schemas/enrollment-create'
 import { findSectionById, sectionRequiresOption } from '@/lib/academic/rdc-section-cycle'
+import { findSimilarLabel } from '@/lib/utils/similar-label.util'
+import {
+  COLLAPSIBLE_GROUPS,
+  buildNextEnrollmentValues,
+  buildPrefilledEnrollmentValues,
+  freshStudentScopedMemory,
+  groupHasError,
+  shouldAutofillParentName,
+  type EnrollmentContext,
+} from '@/lib/enrollments/quick-enrollment'
 import {
   useClasses,
   useCreateEnrollment,
@@ -43,6 +53,7 @@ import { triggerBlobDownload } from '@/lib/download-blob'
 import { PhoneInput } from '@/components/ui/phone-input'
 import { isValidInternationalPhone } from '@/lib/phone/validation'
 import { useStudentFeeCategories } from '@/lib/hooks/admin/student-fee-categories'
+import { useStudentCategoryUsage, useStudentProfileCategories } from '@/lib/hooks/admin/fee-creation'
 import { EnrollmentFeePreviewCard } from '@/components/admin/enrollments/enrollment-fee-preview-card'
 
 const inputCls =
@@ -56,6 +67,7 @@ const addBtnCls =
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const
 
 type InlineCreate = 'section' | 'option' | 'class' | null
+type SubmitMode = 'close' | 'next'
 
 function mergeStructureRefs(...lists: StructureRef[][]): StructureRef[] {
   const map = new Map<number, StructureRef>()
@@ -121,6 +133,40 @@ function Field({
   )
 }
 
+/** Bloc de champs facultatifs, replié par défaut ; s'ouvre seul en cas d'erreur. */
+function MoreFields({
+  label,
+  open,
+  onToggle,
+  forceOpen,
+  children,
+}: {
+  label: string
+  open: boolean
+  onToggle: () => void
+  forceOpen?: boolean
+  children: React.ReactNode
+}) {
+  const expanded = open || !!forceOpen
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-emerald-700"
+      >
+        <ChevronDown size={14} className={cn('transition-transform', expanded && 'rotate-180')} />
+        {expanded ? 'Masquer les champs facultatifs' : label}
+      </button>
+      {/* Masqué mais monté : les champs restent enregistrés dans le formulaire. */}
+      <div hidden={!expanded} className="mt-3">
+        {children}
+      </div>
+    </div>
+  )
+}
+
 function InlineCreateRow({
   placeholder,
   value,
@@ -128,6 +174,8 @@ function InlineCreateRow({
   onSubmit,
   onCancel,
   pending,
+  existing = [],
+  onUseExisting,
 }: {
   placeholder: string
   value: string
@@ -135,9 +183,14 @@ function InlineCreateRow({
   onSubmit: () => void
   onCancel: () => void
   pending: boolean
+  /** Entrées déjà présentes : un nom proche déclenche un avertissement (anti-doublon). */
+  existing?: { id: number; name: string }[]
+  onUseExisting?: (id: number) => void
 }) {
+  const similar = findSimilarLabel(value, existing)
   return (
-    <div className="flex gap-2 mt-1.5">
+    <div className="mt-1.5">
+    <div className="flex gap-2">
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -164,6 +217,22 @@ function InlineCreateRow({
         Annuler
       </button>
     </div>
+    {similar && (
+      <div className="flex items-center gap-2 mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-100 text-xs text-amber-800">
+        <AlertTriangle size={13} className="text-amber-500 flex-shrink-0" />
+        <span className="flex-1">Existe déjà : « {similar.name} »</span>
+        {onUseExisting && (
+          <button
+            type="button"
+            onClick={() => onUseExisting(similar.id)}
+            className="font-medium text-amber-900 underline underline-offset-2 hover:text-amber-950"
+          >
+            Utiliser
+          </button>
+        )}
+      </div>
+    )}
+    </div>
   )
 }
 
@@ -171,10 +240,13 @@ export function EnrollmentCreateModal({
   open,
   onClose,
   onSuccess,
+  initialContext,
 }: {
   open: boolean
   onClose: () => void
   onSuccess?: () => void
+  /** Ouverture depuis la fiche d'une classe : section, option, année et classe pré-remplies. */
+  initialContext?: EnrollmentContext | null
 }) {
   const toast = useToast()
   const { data: classes = [], isLoading: loadingClasses } = useClasses({ isActive: true })
@@ -195,6 +267,15 @@ export function EnrollmentCreateModal({
   const [birthCertFile, setBirthCertFile] = useState<File | null>(null)
   const [enrollmentFormFile, setEnrollmentFormFile] = useState<File | null>(null)
   const [uploadingDocs, setUploadingDocs] = useState(false)
+  /** Change à chaque nouvel élève : remonte les champs fichier et relance le calcul des frais. */
+  const [studentNonce, setStudentNonce] = useState(0)
+  /** Élèves inscrits depuis l'ouverture (enchaînement « inscrire le suivant »). */
+  const [chainCount, setChainCount] = useState(0)
+  const [showMore, setShowMore] = useState({ identity: false, schooling: false, documents: false, health: false })
+  const toggleMore = (key: keyof typeof showMore) => setShowMore((prev) => ({ ...prev, [key]: !prev[key] }))
+  const memoryRef = useRef(freshStudentScopedMemory())
+  const prefillAppliedRef = useRef(false)
+  const scrollRef = useRef<HTMLFormElement>(null)
 
   const prevSectionRef = useRef(0)
   const prevOptionRef = useRef(0)
@@ -208,10 +289,11 @@ export function EnrollmentCreateModal({
     setValue,
     setError,
     clearErrors,
+    setFocus,
     control,
     formState: { errors },
   } = useForm<EnrollmentCreateForm>({
-    resolver: zodResolver(enrollmentCreateSchema),
+    resolver: zodOutputResolver(enrollmentCreateSchema),
     defaultValues: ENROLLMENT_CREATE_DEFAULTS,
   })
 
@@ -228,7 +310,13 @@ export function EnrollmentCreateModal({
   const studentCategory = watch('studentCategory')
   const watchedFeeCategoryIds = watch('studentFeeCategoryIds')
   const studentFeeCategoryIds = useMemo(() => watchedFeeCategoryIds ?? [], [watchedFeeCategoryIds])
-  const { data: feeCategoryCatalog } = useStudentFeeCategories()
+  // Catégories facultatives : école à tarif unique → pas de champ « Catégories », tarif standard de la classe.
+  const { show: showFeeCategories } = useStudentCategoryUsage()
+  // Catégorie principale (Ancien, Nouveau…) : proposée seulement si l'école en a créé.
+  const { data: profileCategories = [] } = useStudentProfileCategories()
+  const extraProfileCategories = profileCategories.filter((c) => c.code !== 'STANDARD')
+  const standardLabel = profileCategories.find((c) => c.code === 'STANDARD')?.name ?? 'Standard'
+  const { data: feeCategoryCatalog } = useStudentFeeCategories({ enabled: showFeeCategories })
   const scholarshipPercent = watch('scholarshipPercent')
   const watchedExplicitFeeStructureIds = watch('explicitFeeStructureIds')
   const explicitFeeStructureIds = useMemo(
@@ -298,18 +386,16 @@ export function EnrollmentCreateModal({
           : undefined,
     },
   )
-  const lastFeeSyncKeyRef = useRef('')
-
   useEffect(() => {
     if (!feePreview || !classId || classId <= 0) return
-    const syncKey = `${classId}:${previewExplicitIds.slice().sort((a, b) => a - b).join(',')}:${studentCategory ?? ''}:${studentFeeCategoryIds.join('+')}:${scholarshipPercent ?? ''}:${feePreview.totalFees}`
-    if (lastFeeSyncKeyRef.current === syncKey) return
-    lastFeeSyncKeyRef.current = syncKey
+    const syncKey = `${studentNonce}:${classId}:${previewExplicitIds.slice().sort((a, b) => a - b).join(',')}:${studentCategory ?? ''}:${studentFeeCategoryIds.join('+')}:${scholarshipPercent ?? ''}:${feePreview.totalFees}`
+    if (memoryRef.current.lastFeeSyncKey === syncKey) return
+    memoryRef.current.lastFeeSyncKey = syncKey
     setValue('totalFees', feePreview.totalFees, { shouldValidate: true })
     if (feePreview.academicYear) {
       setValue('academicYear', feePreview.academicYear, { shouldValidate: false })
     }
-  }, [feePreview, classId, previewExplicitIds, studentCategory, studentFeeCategoryIds, scholarshipPercent, setValue])
+  }, [feePreview, classId, previewExplicitIds, studentCategory, studentFeeCategoryIds, scholarshipPercent, setValue, studentNonce])
 
   const phoneIsValid = isValidInternationalPhone(emergencyContactPhone)
   const { data: parentLookup, isFetching: lookingUpParent } = useParentLookupByPhone(
@@ -318,14 +404,17 @@ export function EnrollmentCreateModal({
   )
 
   const parentMatch = parentLookup?.found ? parentLookup.parent : null
-  const lastAutofillPhoneRef = useRef('')
 
   useEffect(() => {
     if (!open || !parentMatch?.displayName) return
-    if (lastAutofillPhoneRef.current === emergencyContactPhone) return
-    if (emergencyContactName?.trim()) return
+    if (!shouldAutofillParentName({
+      parentDisplayName: parentMatch.displayName,
+      phone: emergencyContactPhone,
+      currentName: emergencyContactName,
+      lastAutofillPhone: memoryRef.current.lastAutofillPhone,
+    })) return
     setValue('emergencyContactName', parentMatch.displayName, { shouldValidate: true })
-    lastAutofillPhoneRef.current = emergencyContactPhone ?? ''
+    memoryRef.current.lastAutofillPhone = emergencyContactPhone ?? ''
   }, [open, parentMatch, emergencyContactPhone, emergencyContactName, setValue])
 
   const filteredClasses = useMemo(
@@ -344,21 +433,55 @@ export function EnrollmentCreateModal({
       ? Math.max(0, totalFees - (feesPaid ?? 0))
       : null
 
+  /** Efface tout ce qui appartient à l'élève en cours hors react-hook-form (fichiers, mémoire, saisies annexes). */
+  function clearStudentLocalState() {
+    setInlineCreate(null)
+    setInlineName('')
+    setPhotoFile(null)
+    setPhotoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
+    setBirthCertFile(null)
+    setEnrollmentFormFile(null)
+    setWebcamOpen(false)
+    memoryRef.current = freshStudentScopedMemory()
+    setStudentNonce((n) => n + 1)
+  }
+
+  /**
+   * Aligne la mémoire des sélections sur les valeurs posées par programme : aucun
+   * effet ne doit prendre ce changement pour un choix manuel et vider option ou classe.
+   */
+  function syncStructureRefs(values: { sectionId?: number; optionId?: number; classId?: number }) {
+    prevSectionRef.current = values.sectionId ?? 0
+    prevOptionRef.current = values.optionId ?? 0
+    prevClassForFeesRef.current = values.classId ?? 0
+  }
+
   useEffect(() => {
     if (!open) {
       reset(ENROLLMENT_CREATE_DEFAULTS)
-      setInlineCreate(null)
-      setInlineName('')
-      setPhotoFile(null)
-      setBirthCertFile(null)
-      setEnrollmentFormFile(null)
-      prevSectionRef.current = 0
-      prevOptionRef.current = 0
-      prevClassForFeesRef.current = 0
-      lastAutofillPhoneRef.current = ''
-      lastFeeSyncKeyRef.current = ''
+      clearStudentLocalState()
+      syncStructureRefs({})
+      prefillAppliedRef.current = false
+      setChainCount(0)
     }
+    // Les fonctions locales ci-dessus ne lisent que des setters stables.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, reset])
+
+  const structureLoading = loadingSections || loadingClasses
+
+  // Ouverture depuis une classe : on attend sections et classes pour que les
+  // listes déroulantes affichent bien la valeur pré-remplie.
+  useEffect(() => {
+    if (!open || !initialContext || prefillAppliedRef.current || structureLoading) return
+    prefillAppliedRef.current = true
+    syncStructureRefs(initialContext)
+    reset(buildPrefilledEnrollmentValues(initialContext))
+    requestAnimationFrame(() => setFocus('lastName'))
+  }, [open, initialContext, structureLoading, reset, setFocus])
 
   useEffect(() => {
     if (!open) return
@@ -470,7 +593,26 @@ export function EnrollmentCreateModal({
 
   if (!open) return null
 
-  async function onSubmit(data: EnrollmentCreateForm) {
+  /** Prépare le formulaire pour l'élève suivant : contexte scolaire conservé, tout le reste vierge. */
+  function startNextStudent(data: EnrollmentCreateForm) {
+    const next = buildNextEnrollmentValues(data)
+    syncStructureRefs(next)
+    reset(next)
+    clearStudentLocalState()
+    setChainCount((n) => n + 1)
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ top: 0 })
+      setFocus('lastName')
+    })
+  }
+
+  function finishSuccess(data: EnrollmentCreateForm, mode: SubmitMode) {
+    onSuccess?.()
+    if (mode === 'next') startNextStudent(data)
+    else onClose()
+  }
+
+  async function onSubmit(data: EnrollmentCreateForm, mode: SubmitMode) {
     if (requiresOption && !(data.optionId && data.optionId > 0)) {
       setError('optionId', { message: 'Option / filière requise pour ce cycle' })
       return
@@ -510,8 +652,7 @@ export function EnrollmentCreateModal({
             'Inscription créée',
             `Dossier OK, mais document non uploadé : ${getApiErrorMessage(docErr)}`,
           )
-          onSuccess?.()
-          onClose()
+          finishSuccess(data, mode)
           return
         } finally {
           setUploadingDocs(false)
@@ -560,8 +701,7 @@ export function EnrollmentCreateModal({
           'Frais optionnels mémorisés — appliqués à l’approbation de la pré-inscription.',
         )
       }
-      onSuccess?.()
-      onClose()
+      finishSuccess(data, mode)
     } catch (err) {
       toast.error('Inscription impossible', getApiErrorMessage(err))
     } finally {
@@ -569,7 +709,8 @@ export function EnrollmentCreateModal({
     }
   }
 
-  const structureLoading = loadingSections || loadingClasses
+  const busy = createMutation.isPending || uploadingDocs
+  const prefilledClass = initialContext ? classes.find((c) => c.id === initialContext.classId) : undefined
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -582,8 +723,14 @@ export function EnrollmentCreateModal({
           <div className="flex items-center gap-2">
             <UserPlus size={18} className="text-emerald-600" />
             <div>
-              <h2 className="text-base font-semibold text-zinc-900">Nouvelle inscription</h2>
-              <p className="text-xs text-zinc-500">Dossier complet aligné sur le registre scolaire</p>
+              <h2 className="text-base font-semibold text-zinc-900">
+                Nouvelle inscription{prefilledClass ? ` · ${prefilledClass.name}` : ''}
+              </h2>
+              <p className="text-xs text-zinc-500" aria-live="polite">
+                {chainCount > 0
+                  ? `${chainCount} élève${chainCount > 1 ? 's' : ''} inscrit${chainCount > 1 ? 's' : ''} dans cette série`
+                  : 'Champs obligatoires d’abord — le reste est replié plus bas'}
+              </p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-400">
@@ -591,7 +738,11 @@ export function EnrollmentCreateModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="flex-1 overflow-y-auto">
+        <form
+          ref={scrollRef}
+          onSubmit={handleSubmit((data) => onSubmit(data, 'close'))}
+          className="flex-1 overflow-y-auto"
+        >
           <div className="p-6 space-y-8">
             <div className="flex items-start gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2.5">
               <Info size={14} className="flex-shrink-0 mt-0.5" />
@@ -613,26 +764,34 @@ export function EnrollmentCreateModal({
                 <Field label="Prénom" required error={errors.firstName?.message}>
                   <input {...register('firstName')} className={inputCls} autoComplete="section-eleve given-name" />
                 </Field>
-                <Field label="Prénom administratif" error={errors.prenom?.message}>
-                  <input {...register('prenom')} placeholder="Optionnel — si différent du prénom ci-dessus" className={inputCls} />
-                </Field>
-                <Field label="Date de naissance" error={errors.birthDate?.message}>
-                  <input type="date" {...register('birthDate')} className={inputCls} />
-                  <p className="text-[11px] text-zinc-400 mt-1">Optionnel</p>
-                </Field>
                 <Field label="Genre" required error={errors.gender?.message}>
                   <select {...register('gender')} className={cn(inputCls, 'pr-8')}>
                     <option value="MALE">Masculin</option>
                     <option value="FEMALE">Féminin</option>
                   </select>
                 </Field>
-                <Field label="Lieu de naissance" error={errors.placeOfBirth?.message}>
-                  <input {...register('placeOfBirth')} placeholder="Ex. Kinshasa" className={inputCls} />
-                </Field>
-                <Field label="Nationalité" error={errors.nationality?.message}>
-                  <input {...register('nationality')} placeholder="Ex. Congolaise" className={inputCls} />
-                </Field>
               </div>
+              <MoreFields
+                label="Naissance, nationalité, prénom administratif"
+                open={showMore.identity}
+                onToggle={() => toggleMore('identity')}
+                forceOpen={groupHasError(COLLAPSIBLE_GROUPS.identity, errors)}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Prénom administratif" error={errors.prenom?.message}>
+                    <input {...register('prenom')} placeholder="Si différent du prénom ci-dessus" className={inputCls} />
+                  </Field>
+                  <Field label="Date de naissance" error={errors.birthDate?.message}>
+                    <input type="date" {...register('birthDate')} className={inputCls} />
+                  </Field>
+                  <Field label="Lieu de naissance" error={errors.placeOfBirth?.message}>
+                    <input {...register('placeOfBirth')} placeholder="Ex. Kinshasa" className={inputCls} />
+                  </Field>
+                  <Field label="Nationalité" error={errors.nationality?.message}>
+                    <input {...register('nationality')} placeholder="Ex. Congolaise" className={inputCls} />
+                  </Field>
+                </div>
+              </MoreFields>
             </FormSection>
 
             <FormSection
@@ -676,6 +835,12 @@ export function EnrollmentCreateModal({
                       onSubmit={handleCreateSection}
                       onCancel={() => setInlineCreate(null)}
                       pending={createSectionMutation.isPending}
+                      existing={sections}
+                      onUseExisting={(id) => {
+                        setValue('sectionId', id, { shouldValidate: true })
+                        setInlineCreate(null)
+                        setInlineName('')
+                      }}
                     />
                   )}
                 </Field>
@@ -723,6 +888,12 @@ export function EnrollmentCreateModal({
                       onSubmit={handleCreateOption}
                       onCancel={() => setInlineCreate(null)}
                       pending={createOptionMutation.isPending}
+                      existing={options}
+                      onUseExisting={(id) => {
+                        setValue('optionId', id, { shouldValidate: true })
+                        setInlineCreate(null)
+                        setInlineName('')
+                      }}
                     />
                   )}
                 </Field>
@@ -800,6 +971,14 @@ export function EnrollmentCreateModal({
                   )}
                 </Field>
 
+              </div>
+              <MoreFields
+                label="Statut, matricule, n° court, badge NFC"
+                open={showMore.schooling}
+                onToggle={() => toggleMore('schooling')}
+                forceOpen={groupHasError(COLLAPSIBLE_GROUPS.schooling, errors)}
+              >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Statut initial" error={errors.status?.message}>
                   <select {...register('status')} className={cn(inputCls, 'pr-8')}>
                     <option value="ACTIVE">Actif — inscription immédiate</option>
@@ -824,6 +1003,7 @@ export function EnrollmentCreateModal({
                   <input {...register('nfcTagId')} placeholder="Identifiant carte NFC" className={cn(inputCls, 'font-mono text-xs')} />
                 </Field>
               </div>
+              </MoreFields>
             </FormSection>
 
             <FormSection
@@ -831,7 +1011,12 @@ export function EnrollmentCreateModal({
               title="Documents"
               hint="Photo, acte de naissance — la fiche d’inscription PDF est générée automatiquement."
             >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <MoreFields
+                label={photoFile || birthCertFile || enrollmentFormFile ? 'Documents joints — afficher' : 'Ajouter photo et documents'}
+                open={showMore.documents}
+                onToggle={() => toggleMore('documents')}
+              >
+              <div key={studentNonce} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Field label="Photo élève">
                   <div className="flex items-start gap-3">
                     {photoPreviewUrl ? (
@@ -887,6 +1072,7 @@ export function EnrollmentCreateModal({
                   {enrollmentFormFile && <p className={hintCls}>{enrollmentFormFile.name}</p>}
                 </Field>
               </div>
+              </MoreFields>
             </FormSection>
 
             <FormSection
@@ -894,7 +1080,20 @@ export function EnrollmentCreateModal({
               title="Frais & acompte"
               hint="Barème de la classe, frais optionnels et acompte en caisse."
             >
-              <Field label="Catégories de l’élève (tarification)">
+              {extraProfileCategories.length > 0 && (
+                <Field label="Catégorie de l’élève">
+                  <select {...register('studentCategory')} className={inputCls}>
+                    <option value="STANDARD">{standardLabel} — tarif de la classe</option>
+                    {extraProfileCategories.map((c) => (
+                      <option key={c.id} value={c.code}>{c.name}</option>
+                    ))}
+                  </select>
+                  <p className={hintCls}>Fixe le prix des frais qui ont un prix par catégorie (aperçu ci-dessous).</p>
+                </Field>
+              )}
+
+              {showFeeCategories && (
+              <Field label="Catégories cumulables (remises)">
                 {(feeCategoryCatalog?.categories ?? []).length === 0 ? (
                   <p className={hintCls}>
                     Aucune catégorie définie : tarif standard de la classe. Créez-les dans Finance → Factures.
@@ -935,6 +1134,7 @@ export function EnrollmentCreateModal({
                   détectées par le système{feePreview?.studentFeeCategories?.length ? ` — appliquées : ${feePreview.studentFeeCategories.map((c) => c.name).join(', ')}` : ''}.
                 </p>
               </Field>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Acompte (déjà payé)" error={errors.feesPaid?.message}>
@@ -1106,6 +1306,13 @@ export function EnrollmentCreateModal({
                 </div>
               )}
 
+              <MoreFields
+                label="Santé : groupe sanguin, allergies, notes médicales"
+                open={showMore.health}
+                onToggle={() => toggleMore('health')}
+                forceOpen={groupHasError(COLLAPSIBLE_GROUPS.health, errors)}
+              >
+              <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Groupe sanguin" error={errors.bloodGroup?.message}>
                   <select {...register('bloodGroup')} className={cn(inputCls, 'pr-8')}>
@@ -1122,6 +1329,8 @@ export function EnrollmentCreateModal({
               <Field label="Notes médicales" error={errors.medicalNotes?.message}>
                 <textarea {...register('medicalNotes')} rows={2} placeholder="Informations utiles en cas d'urgence…" className={cn(inputCls, 'resize-none')} />
               </Field>
+              </div>
+              </MoreFields>
             </FormSection>
 
             <p className="text-[11px] text-zinc-600 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2">
@@ -1139,12 +1348,22 @@ export function EnrollmentCreateModal({
               Annuler
             </button>
             <button
+              type="button"
+              disabled={busy}
+              onClick={handleSubmit((data) => onSubmit(data, 'next'))}
+              title="Garde la section, l’option, l’année et la classe ; vide le reste"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 text-emerald-800 text-sm font-medium hover:bg-emerald-50 disabled:opacity-50"
+            >
+              <ListPlus size={14} />
+              Enregistrer et inscrire le suivant
+            </button>
+            <button
               type="submit"
-              disabled={createMutation.isPending || uploadingDocs}
+              disabled={busy}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
             >
-              {(createMutation.isPending || uploadingDocs) && <Loader2 size={14} className="animate-spin" />}
-              {uploadingDocs ? 'Documents…' : "Inscrire l'élève"}
+              {busy && <Loader2 size={14} className="animate-spin" />}
+              {uploadingDocs ? 'Documents…' : chainCount > 0 ? 'Enregistrer et terminer' : "Inscrire l'élève"}
             </button>
           </div>
         </form>

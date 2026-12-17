@@ -5,6 +5,7 @@ import { AlertTriangle, RefreshCw, ShieldAlert, Gavel } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
+import { labelFraudReasons } from '@/lib/business-labels'
 import { directorFraudApi } from '@/lib/admin/api/director-fraud.api'
 import { DirectorPageHeader, DirectorEmptyState, DirectorKpiCard } from '@/components/director/director-ui'
 
@@ -82,7 +83,7 @@ export default function DirectorFraudePage() {
                         {alert.className ? ` · ${alert.className}` : ''}
                       </p>
                       {alert.fraudReasons && (
-                        <p className="text-xs text-zinc-500 mt-0.5">{alert.fraudReasons}</p>
+                        <p className="text-xs text-zinc-500 mt-0.5">{labelFraudReasons(alert.fraudReasons).join(" · ")}</p>
                       )}
                     </div>
                     <Link

@@ -1,12 +1,74 @@
 'use client'
 
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { FileDown, FileSpreadsheet, Loader2, AlertTriangle, BarChart3 } from 'lucide-react'
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import { FileDown, FileSpreadsheet, Loader2, AlertTriangle, BarChart3, Clock, TrendingUp, UserX } from 'lucide-react'
 import { staffAttendanceApi, staffAttendanceKeys } from '@/lib/admin/api/staff-attendance.api'
+import type { StaffReportRow } from '@/types/staff-attendance'
 import { Skeleton } from '@/components/ui/skeleton'
-import { currentMonthValue, formatDateFr, isCurrentMonth } from '@/lib/admin/staff-attendance.utils'
+import { currentMonthValue, formatDateFr, formatMonthLabel, isCurrentMonth, trailingMonths } from '@/lib/admin/staff-attendance.utils'
 import { exportRowsToCsv } from '@/lib/finance/export-csv'
+import { StaffMonthlyComparisonChart, StaffMonthlyTrendChart, type MonthlyTrendPoint } from './charts'
+
+const TREND_MONTHS = 6
+
+const TOP_N = 5
+
+function TopOffendersCard({
+  title,
+  icon: Icon,
+  rows,
+  metric,
+  unit,
+  accentClass,
+  onOpenCalendar,
+}: {
+  title: string
+  icon: React.ElementType
+  rows: StaffReportRow[]
+  metric: (r: StaffReportRow) => number
+  unit: string
+  accentClass: string
+  onOpenCalendar: (staffId: number) => void
+}) {
+  const top = rows
+    .map((r) => ({ r, value: metric(r) }))
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, TOP_N)
+
+  return (
+    <div className="bg-white rounded-2xl border border-zinc-200 p-4">
+      <h3 className="text-xs font-semibold text-zinc-600 uppercase tracking-wide mb-3 flex items-center gap-1.5">
+        <Icon size={13} className="text-zinc-400" />
+        {title}
+      </h3>
+      {top.length === 0 ? (
+        <p className="text-xs text-zinc-400 py-4 text-center">Aucun cas ce mois-ci.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {top.map(({ r, value }, i) => (
+            <li key={r.staffMemberId} className="flex items-center gap-2">
+              <span className="w-5 h-5 flex-shrink-0 rounded-full bg-zinc-100 text-zinc-500 text-[10px] font-bold flex items-center justify-center">
+                {i + 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenCalendar(r.staffMemberId)}
+                className="flex-1 min-w-0 text-left text-sm text-zinc-800 hover:text-emerald-700 hover:underline truncate"
+              >
+                {r.firstName} {r.lastName}
+              </button>
+              <span className={`text-xs font-semibold tabular-nums ${accentClass}`}>
+                {value} {unit}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 export function ReportPanel({ onOpenCalendar }: { onOpenCalendar: (staffId: number) => void }) {
   const [month, setMonth] = useState(currentMonthValue())
@@ -16,6 +78,26 @@ export function ReportPanel({ onOpenCalendar }: { onOpenCalendar: (staffId: numb
     queryKey: staffAttendanceKeys.report(month),
     queryFn: () => staffAttendanceApi.getReport(month),
     staleTime: 20_000,
+  })
+
+  const trendMonths = trailingMonths(month, TREND_MONTHS)
+  const trendQueries = useQueries({
+    queries: trendMonths.map((m) => ({
+      queryKey: staffAttendanceKeys.report(m),
+      queryFn: () => staffAttendanceApi.getReport(m),
+      staleTime: 60_000,
+    })),
+  })
+  const trendLoading = trendQueries.some((q) => q.isLoading)
+  const trendPoints: MonthlyTrendPoint[] = trendMonths.map((m, i) => {
+    const data = trendQueries[i].data ?? []
+    return {
+      month: m,
+      label: formatMonthLabel(m),
+      present: data.reduce((acc, r) => acc + r.totals.present, 0),
+      late: data.reduce((acc, r) => acc + r.totals.late, 0),
+      absent: data.reduce((acc, r) => acc + r.totals.absent, 0),
+    }
   })
 
   const correctionsQuery = useQuery({
@@ -108,6 +190,44 @@ export function ReportPanel({ onOpenCalendar }: { onOpenCalendar: (staffId: numb
         </div>
       )}
       {pdfError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{pdfError}</p>}
+
+      <div className="bg-white rounded-2xl border border-zinc-200 p-4">
+        <h3 className="text-xs font-semibold text-zinc-600 uppercase tracking-wide mb-3 flex items-center gap-1.5">
+          <TrendingUp size={13} className="text-zinc-400" />
+          Tendance — {TREND_MONTHS} derniers mois
+        </h3>
+        {trendLoading ? <Skeleton className="h-56" /> : <StaffMonthlyTrendChart points={trendPoints} />}
+      </div>
+
+      {!reportQuery.isLoading && rows.length > 0 && (
+        <>
+          <div className="bg-white rounded-2xl border border-zinc-200 p-4">
+            <h3 className="text-xs font-semibold text-zinc-600 uppercase tracking-wide mb-3">Présents / retards / absents par employé</h3>
+            <StaffMonthlyComparisonChart rows={rows} />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <TopOffendersCard
+              title="Top retards"
+              icon={Clock}
+              rows={rows}
+              metric={(r) => r.totals.late}
+              unit="retard(s)"
+              accentClass="text-amber-700"
+              onOpenCalendar={onOpenCalendar}
+            />
+            <TopOffendersCard
+              title="Top absences"
+              icon={UserX}
+              rows={rows}
+              metric={(r) => r.totals.absent}
+              unit="absence(s)"
+              accentClass="text-red-700"
+              onOpenCalendar={onOpenCalendar}
+            />
+          </div>
+        </>
+      )}
 
       <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
         {reportQuery.isLoading ? (

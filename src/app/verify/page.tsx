@@ -47,7 +47,7 @@ export default async function VerifyPage(props: PageProps) {
           </p>
           <p className="mt-1 text-sm text-zinc-500">
             {documentResult?.valid
-              ? 'Fiche scolaire authentifiée'
+              ? 'Document scolaire authentifié'
               : receiptResult?.valid
                 ? 'Reçu scolaire authentifié'
                 : 'Vérifiez un reçu (PF) ou un document scolaire (SM)'}
@@ -83,5 +83,5 @@ export default async function VerifyPage(props: PageProps) {
 }
 export const metadata = {
   title: 'Vérifier un document scolaire',
-  description: "Vérifiez l'authenticité d'un reçu ou d'une fiche d'inscription SchoolManager.",
+  description: "Vérifiez l'authenticité d'un reçu, d'une fiche d'inscription ou d'un bulletin SchoolManager.",
 }

@@ -6,12 +6,14 @@ import {
   Building2,
   Calendar,
   FileCheck2,
+  GraduationCap,
   Hash,
   ShieldAlert,
   ShieldCheck,
   User,
 } from 'lucide-react'
 import {
+  bulletinResultLine,
   documentIntegrityLabel,
   documentVerifyReasonLabel,
   formatDocumentDate,
@@ -31,7 +33,7 @@ export function DocumentVerifyCard({ result }: { result: DocumentVerifyResult })
             <p className="mt-1 text-sm text-red-700">{documentVerifyReasonLabel(result.reason)}</p>
           </div>
           <p className="text-xs text-zinc-500 max-w-sm">
-            Cette fiche ne peut pas être validée. Demandez une nouvelle impression au guichet de
+            Ce document ne peut pas être validé. Demandez une nouvelle impression au guichet de
             l&apos;établissement.
           </p>
         </div>
@@ -40,6 +42,7 @@ export function DocumentVerifyCard({ result }: { result: DocumentVerifyResult })
   }
 
   const isCertified = result.integrityLevel === 'CERTIFIED'
+  const bulletinLine = bulletinResultLine(result.bulletin)
   const isSuspect = result.integrityLevel === 'SUSPECT'
   const headerClass = isCertified
     ? 'bg-gradient-to-br from-emerald-600 to-teal-600'
@@ -97,6 +100,15 @@ export function DocumentVerifyCard({ result }: { result: DocumentVerifyResult })
             </p>
           </div>
         </div>
+        {bulletinLine ? (
+          <div className="flex items-start gap-3">
+            <GraduationCap className="mt-0.5 h-4 w-4 text-zinc-400" />
+            <div>
+              <p className="text-[11px] text-zinc-500">Résultat</p>
+              <p className="font-medium text-zinc-800">{bulletinLine}</p>
+            </div>
+          </div>
+        ) : null}
         <div className="flex items-start gap-3">
           <Hash className="mt-0.5 h-4 w-4 text-zinc-400" />
           <div>

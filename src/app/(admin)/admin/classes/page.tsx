@@ -2,12 +2,18 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import {
-  Plus, RefreshCw, BookOpen, Users, TrendingUp, ToggleLeft, ChevronRight,
-  GraduationCap, LayoutGrid, ArrowRight, Download, CalendarPlus, Trash2,
+  Plus, RefreshCw, BookOpen, Users, TrendingUp, ToggleLeft, ToggleRight, ChevronRight,
+  GraduationCap, LayoutGrid, ArrowRight, CalendarPlus, CalendarCheck, AlertTriangle, UserX, School,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { AdminModuleHero } from '@/components/admin/shared/admin-module-hero'
+import {
+  Avatar, FitText, HERO_BTN_GLASS, HERO_BTN_PRIMARY, HeroStat, LIST_CARD, LIST_ROW, LIST_TH,
+  ListHero, ListSkeleton, StatusPill,
+} from '@/components/admin/shared/list-ui'
+import { ProfileModal, ProfileNotice } from '@/components/admin/students/profile-ui'
+import { RowActionsMenu } from '@/components/admin/shared/row-actions-menu'
 import { AdminMultiCriteriaSearch } from '@/components/admin/shared/admin-multi-criteria-search'
 import { useMultiCriteriaSearch } from '@/lib/hooks/use-multi-criteria-search'
 import { useQueryLoading } from '@/lib/hooks/use-auth-query'
@@ -36,10 +42,20 @@ const CLASS_FILTER_DEFAULTS = {
 }
 
 const inputCls =
-  'w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400/40 focus:border-emerald-400'
+  'w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/40'
 
-function Sk({ className }: { className?: string }) {
-  return <div className={cn('rounded-lg bg-zinc-100 animate-pulse', className)} />
+const labelCls = 'mb-1.5 block text-xs font-medium text-zinc-600'
+
+const btnSecondary =
+  'inline-flex items-center justify-center rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50'
+
+/** Pastille courte de la classe : « 7ème EB GEN » → « 7E », « 1ère A » → « 1A ». */
+function classBadge(name?: string | null): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return '?'
+  const first = words[0].match(/^\d+/)?.[0] ?? words[0][0]
+  const second = words[1]?.[0] ?? (words[0].replace(/^\d+/, '')[0] ?? '')
+  return (first + second).toUpperCase().slice(0, 3)
 }
 
 function teacherOptionId(member: { id: number; teacherProfileId?: number | null }): number {
@@ -54,11 +70,18 @@ function occupancyPct(cls: ClassListItem): number | null {
 function OccupancyBar({ pct }: { pct: number }) {
   const color = pct >= 95 ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500'
   return (
-    <div className="flex items-center gap-2 min-w-[88px]">
-      <div className="flex-1 h-1.5 rounded-full bg-zinc-100 overflow-hidden">
+    <div className="flex items-center gap-2" title={`${pct} % de la capacité`}>
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100">
         <div className={cn('h-full rounded-full transition-all', color)} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-[11px] text-zinc-500 tabular-nums w-8 text-right">{pct}%</span>
+      <span
+        className={cn(
+          'w-9 shrink-0 text-right text-[11px] font-semibold tabular-nums',
+          pct >= 95 ? 'text-rose-700' : pct >= 80 ? 'text-amber-700' : 'text-zinc-600',
+        )}
+      >
+        {pct}%
+      </span>
     </div>
   )
 }
@@ -117,12 +140,29 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-5">Nouvelle classe</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <ProfileModal
+      icon={School}
+      title="Nouvelle classe"
+      subtitle="Section, année, nom et capacité"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={btnSecondary}>Annuler</button>
+          <button
+            type="submit"
+            form="create-class-form"
+            disabled={isPending || sessions.length === 0}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" />
+            {isPending ? 'Création…' : 'Créer la classe'}
+          </button>
+        </>
+      }
+    >
+        <form id="create-class-form" onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Section *</label>
+            <label className={labelCls}>Section *</label>
             <select
               required
               value={form.sectionId || ''}
@@ -137,7 +177,7 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
           </div>
           {form.sectionId > 0 && requiresOption && (
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Option *</label>
+              <label className={labelCls}>Option *</label>
               <select
                 required
                 value={form.optionId || ''}
@@ -152,17 +192,17 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {form.sectionId > 0 && !requiresOption && (
-            <p className="text-xs text-zinc-500 rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
+            <ProfileNotice>
               En RDC, crèche, maternelle et primaire n’ont pas de filière.
               La classe sera rattachée automatiquement à l’option technique « Générale ».
-            </p>
+            </ProfileNotice>
           )}
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Année scolaire *</label>
+            <label className={labelCls}>Année scolaire *</label>
             {sessions.length === 0 ? (
-              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+              <ProfileNotice tone="amber">
                 Aucune année ouverte. Fermez cette fenêtre et cliquez sur « Ouvrir … » en haut de la page.
-              </p>
+              </ProfileNotice>
             ) : (
               <select
                 required
@@ -180,7 +220,7 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
             )}
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Nom *</label>
+            <label className={labelCls}>Nom *</label>
             <input
               required
               value={form.name}
@@ -190,7 +230,7 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-zinc-500 mb-1">Niveau</label>
+            <label className={labelCls}>Niveau</label>
             <input
               value={form.level ?? ''}
               onChange={(e) => setForm((p) => ({ ...p, level: e.target.value }))}
@@ -200,7 +240,7 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Capacité max</label>
+              <label className={labelCls}>Capacité max</label>
               <input
                 type="number"
                 min={1}
@@ -213,7 +253,7 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Enseignant</label>
+              <label className={labelCls}>Enseignant</label>
               <select
                 value={form.teacherId ?? ''}
                 onChange={(e) =>
@@ -228,26 +268,9 @@ function CreateClassModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
-          {error && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              disabled={isPending || sessions.length === 0}
-              className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {isPending ? 'Création...' : 'Créer'}
-            </button>
-          </div>
+          {error && <ProfileNotice tone="red">{error}</ProfileNotice>}
         </form>
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
@@ -270,24 +293,49 @@ function RolloverModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
-        <h2 className="text-lg font-semibold text-zinc-900 mb-1">Passage annuel</h2>
-        <p className="text-xs text-zinc-400 mb-5">Migre toutes les classes vers la nouvelle année scolaire</p>
+    <ProfileModal
+      icon={TrendingUp}
+      tone="amber"
+      title="Passage annuel"
+      subtitle="Migre toutes les classes vers la nouvelle année scolaire"
+      onClose={onClose}
+      footer={
+        success ? (
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+          >
+            Fermer
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={onClose} className={btnSecondary}>Annuler</button>
+            <button
+              type="submit"
+              form="rollover-form"
+              disabled={isPending}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
+            >
+              <TrendingUp className="h-4 w-4" />
+              {isPending ? 'En cours…' : 'Lancer le passage'}
+            </button>
+          </>
+        )
+      }
+    >
         {success ? (
-          <div className="text-center py-6">
-            <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-3">
+          <div className="py-6 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100">
               <TrendingUp size={20} className="text-emerald-600" />
             </div>
             <p className="text-sm font-medium text-zinc-800">Passage annuel effectué</p>
-            <button type="button" onClick={onClose} className="mt-4 px-4 py-2 rounded-xl bg-emerald-600 text-sm text-white">
-              Fermer
-            </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form id="rollover-form" onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Année source</label>
+              <label className={labelCls}>Année source</label>
               <input
                 required
                 value={form.fromYear}
@@ -297,7 +345,7 @@ function RolloverModal({ onClose }: { onClose: () => void }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-500 mb-1">Nouvelle année</label>
+              <label className={labelCls}>Nouvelle année</label>
               <input
                 required
                 value={form.toYear}
@@ -306,29 +354,18 @@ function RolloverModal({ onClose }: { onClose: () => void }) {
                 className={inputCls}
               />
             </div>
-            {error && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
-            <div className="flex gap-2 pt-2">
-              <button type="button" onClick={onClose} className="flex-1 px-4 py-2 rounded-xl border border-zinc-200 text-sm text-zinc-600 hover:bg-zinc-50">
-                Annuler
-              </button>
-              <button
-                type="submit"
-                disabled={isPending}
-                className="flex-1 px-4 py-2 rounded-xl bg-amber-500 text-sm text-white font-medium hover:bg-amber-600 disabled:opacity-50"
-              >
-                {isPending ? 'En cours...' : 'Lancer'}
-              </button>
             </div>
+            {error && <ProfileNotice tone="red">{error}</ProfileNotice>}
           </form>
         )}
-      </div>
-    </div>
+    </ProfileModal>
   )
 }
 
 export default function ClassesPage() {
   const { user, isLoading: authLoading } = useAuth()
   const deskOnly = isItDesk(user?.role)
+  const router = useRouter()
   const [showCreate, setShowCreate] = useState(false)
   const [showRollover, setShowRollover] = useState(false)
   const {
@@ -430,6 +467,7 @@ export default function ClassesPage() {
   }, [filters, sections, options])
 
   const active = classes.filter((c) => c.isActive).length
+  const saturated = classes.filter((c) => (occupancyPct(c) ?? 0) >= 90).length
   const totalStudents = classes.reduce((acc, c) => acc + (c.studentCount ?? 0), 0)
   const avgFill = useMemo(() => {
     const withCap = classes.filter((c) => c.capacity && c.capacity > 0)
@@ -439,94 +477,79 @@ export default function ClassesPage() {
   }, [classes])
 
   return (
-    <div className="min-h-full bg-[#e8ecf4]">
-      <AdminModuleHero
+    <div className="min-h-full bg-gradient-to-b from-emerald-50/40 via-zinc-50 to-zinc-100/80">
+      <ListHero
         eyebrow="Structure scolaire"
         title="Classes"
         subtitle={`${classes.length} classe${classes.length !== 1 ? 's' : ''} · ${active} active${active !== 1 ? 's' : ''}${currentSession ? ` · ${currentSession.label}` : ' · aucune année ouverte'}`}
         actions={
           <>
-            <button
-              type="button"
-              onClick={() => refetch()}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-white/10 text-white ring-1 ring-white/15 hover:bg-white/15 transition-colors"
-            >
-              <RefreshCw size={14} className={cn(isFetching && 'animate-spin')} />
+            <button type="button" onClick={() => refetch()} className={HERO_BTN_GLASS}>
+              <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
               Actualiser
             </button>
             {!deskOnly && (
               <>
-            {currentSession?.label !== nextYearLabel && (
-            <button
-              type="button"
-              disabled={openingYear}
-              onClick={() => openYear(nextYearLabel)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-sky-500/20 text-sky-100 ring-1 ring-sky-400/30 hover:bg-sky-500/30 transition-colors disabled:opacity-50"
-            >
-              <CalendarPlus size={14} />
-              {openingYear ? 'Ouverture…' : `Ouvrir ${nextYearLabel}`}
-            </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowRollover(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-lg bg-amber-500/20 text-amber-100 ring-1 ring-amber-400/30 hover:bg-amber-500/30 transition-colors"
-            >
-              <TrendingUp size={14} />
-              Passage annuel
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-lg bg-white text-emerald-950 hover:bg-emerald-50 transition-colors"
-            >
-              <Plus size={14} />
-              Nouvelle classe
-            </button>
+                {currentSession?.label !== nextYearLabel && (
+                  <button
+                    type="button"
+                    disabled={openingYear}
+                    onClick={() => openYear(nextYearLabel)}
+                    className={cn(HERO_BTN_GLASS, 'disabled:opacity-50')}
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                    {openingYear ? 'Ouverture…' : `Ouvrir ${nextYearLabel}`}
+                  </button>
+                )}
+                <button type="button" onClick={() => setShowRollover(true)} className={HERO_BTN_GLASS}>
+                  <TrendingUp className="h-4 w-4" />
+                  Passage annuel
+                </button>
+                <button type="button" onClick={() => setShowCreate(true)} className={HERO_BTN_PRIMARY}>
+                  <Plus className="h-4 w-4" />
+                  Nouvelle classe
+                </button>
               </>
             )}
           </>
         }
-        quickLinks={[
-          { href: '/admin/students', label: 'Élèves', icon: GraduationCap },
-          { href: '/admin/enrollments', label: 'Inscriptions', icon: Users },
-          { href: '/admin/presences', label: 'Présences', icon: LayoutGrid },
-        ]}
-        metrics={[
-          { label: 'Total classes', value: loading ? '…' : classes.length, loading, icon: BookOpen },
-          {
-            label: 'Élèves inscrits',
-            value: loading ? '…' : totalStudents,
-            loading,
-            valueClassName: 'text-emerald-300',
-            icon: Users,
-          },
-          {
-            label: 'Classes actives',
-            value: loading ? '…' : active,
-            loading,
-            valueClassName: 'text-sky-300',
-            icon: TrendingUp,
-          },
-          {
-            label: 'Remplissage moy.',
-            value: loading ? '…' : avgFill != null ? `${avgFill}%` : '—',
-            loading,
-            valueClassName: avgFill != null && avgFill >= 90 ? 'text-amber-300' : 'text-white',
-            icon: LayoutGrid,
-          },
-        ]}
-        footer={
-          !loading && avgFill != null ? (
-            <span>
-              Taux de remplissage moyen sur les classes avec capacité définie :{' '}
-              <strong className="text-white">{avgFill}%</strong>
-            </span>
-          ) : undefined
-        }
-      />
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <HeroStat icon={BookOpen} label="Classes" value={loading ? '…' : classes.length} hint={`${active} active(s)`} />
+          <HeroStat icon={Users} label="Élèves inscrits" value={loading ? '…' : totalStudents} hint="dans les classes affichées" />
+          <HeroStat
+            icon={LayoutGrid}
+            label="Remplissage moyen"
+            value={loading ? '…' : avgFill != null ? `${avgFill} %` : '—'}
+            hint={avgFill != null ? 'classes avec capacité définie' : 'aucune capacité définie'}
+          />
+          <HeroStat
+            icon={AlertTriangle}
+            label="Classes saturées"
+            value={loading ? '…' : saturated}
+            hint="remplissage ≥ 90 %"
+          />
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {[
+            { href: '/admin/students', label: 'Élèves', icon: GraduationCap },
+            { href: '/admin/enrollments', label: 'Inscriptions', icon: Users },
+            { href: '/admin/presences', label: 'Présences', icon: CalendarCheck },
+          ].map(({ href, label, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-emerald-50 ring-1 ring-white/20 transition-colors hover:bg-white/20"
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+              <ArrowRight className="h-3 w-3 opacity-70" />
+            </Link>
+          ))}
+        </div>
+      </ListHero>
 
-      <div className="max-w-7xl mx-auto px-6 lg:px-8 py-6 space-y-4">
+      <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
         <AdminMultiCriteriaSearch
           title="Filtrer les classes"
           primaryPlaceholder="Nom, niveau, section, option…"
@@ -586,35 +609,39 @@ export default function ClassesPage() {
           ]}
         />
 
-        <div className="bg-white rounded-xl border border-zinc-200/80 shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-100 bg-zinc-50/60">
-            <div className="flex items-center gap-2">
-              <BookOpen size={16} className="text-emerald-600" />
-              <span className="text-sm font-semibold text-zinc-800">Registre des classes</span>
+        <div className={LIST_CARD}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-5 py-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+                <BookOpen className="h-[18px] w-[18px]" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900">Registre des classes</h2>
+                <p className="text-xs text-zinc-500">
+                  {loading ? 'Chargement…' : `${filtered.length} classe(s) affichée(s)`}
+                  {currentSession ? ` · ${currentSession.label}` : ''}
+                </p>
+              </div>
             </div>
             <Link
               href="/admin/dashboard"
-              className="text-xs font-medium text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1"
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
             >
-              Dashboard <ArrowRight size={12} />
+              Tableau de bord <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           {loading ? (
-            <div className="p-6 space-y-3">
-              {[...Array(6)].map((_, i) => (
-                <Sk key={i} className="h-12 w-full" />
-              ))}
-            </div>
+            <ListSkeleton rows={8} />
           ) : filtered.length === 0 ? (
             <div className="px-6 py-16 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-zinc-100 flex items-center justify-center mx-auto mb-4">
-                <BookOpen size={24} className="text-zinc-300" />
-              </div>
+              <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-500 ring-1 ring-emerald-100">
+                <BookOpen size={24} />
+              </span>
               <p className="text-sm font-medium text-zinc-700">
                 {filterChips.length ? 'Aucun résultat pour ces critères' : 'Aucune classe créée'}
               </p>
-              <p className="text-xs text-zinc-400 mt-1 mb-4">
+              <p className="mx-auto mt-1 mb-4 max-w-sm text-xs text-zinc-400">
                 {filterChips.length
                   ? 'Modifiez les filtres ou réinitialisez la recherche.'
                   : 'Commencez par structurer votre établissement.'}
@@ -623,117 +650,154 @@ export default function ClassesPage() {
                 <button
                   type="button"
                   onClick={() => setShowCreate(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-sm text-white font-medium hover:bg-emerald-700"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
                 >
-                  <Plus size={14} />
+                  <Plus className="h-4 w-4" />
                   Créer une classe
                 </button>
               )}
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              {/* Colonnes de largeur fixe : un nom long rétrécit au lieu de décaler les autres colonnes */}
+              <table className="w-full min-w-[980px] table-fixed">
+                <colgroup>
+                  <col className="w-[24%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[8%]" />
+                </colgroup>
                 <thead>
-                  <tr className="border-b border-zinc-100 bg-white">
-                    <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Classe</th>
-                    <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Titulaire</th>
-                    <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Parcours</th>
-                    <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Effectif</th>
-                    <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Remplissage</th>
-                    <th className="text-left px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Statut</th>
-                    <th className="px-5 py-3" />
+                  <tr className="border-b border-zinc-100 bg-zinc-50/70">
+                    <th className={cn(LIST_TH, 'pl-5 text-left')}>Classe</th>
+                    <th className={cn(LIST_TH, 'text-left')}>Titulaire</th>
+                    <th className={cn(LIST_TH, 'text-left')}>Parcours</th>
+                    <th className={cn(LIST_TH, 'text-right')}>Effectif</th>
+                    <th className={cn(LIST_TH, 'text-left')}>Remplissage</th>
+                    <th className={cn(LIST_TH, 'text-left')}>Statut</th>
+                    <th className={cn(LIST_TH, 'pr-5 text-right')}>Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-50">
+                <tbody>
                   {filtered.map((cls) => {
                     const pct = occupancyPct(cls)
+                    const teacher = cls.teacherName?.trim()
                     return (
-                      <tr key={cls.id} className="hover:bg-emerald-50/30 transition-colors group">
-                        <td className="px-5 py-4">
-                          <p className="font-semibold text-zinc-900">{cls.name}</p>
-                          <p className="text-xs text-zinc-400 mt-0.5">{cls.level ?? cls.academicYear ?? '—'}</p>
-                        </td>
-                        <td className="px-5 py-4 text-zinc-700">
-                          {cls.teacherName?.trim() || '—'}
-                        </td>
-                        <td className="px-5 py-4 text-zinc-600">
-                          <p className="text-sm">{cls.sectionName ?? '—'}</p>
-                          {cls.optionName && (
-                            <p className="text-xs text-zinc-400">{cls.optionName}</p>
-                          )}
-                        </td>
-                        <td className="px-5 py-4">
-                          <span className="font-semibold text-zinc-800 tabular-nums">{cls.studentCount ?? 0}</span>
-                          {cls.capacity != null && (
-                            <span className="text-zinc-400 text-xs"> / {cls.capacity}</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4">
-                          {pct != null ? (
-                            <OccupancyBar pct={pct} />
-                          ) : (
-                            <span className="text-xs text-zinc-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4">
-                          {deskOnly ? (
-                            <span className={cn(
-                              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium',
-                              cls.isActive
-                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100'
-                                : 'bg-zinc-100 text-zinc-500 ring-1 ring-zinc-200',
-                            )}>
-                              {cls.isActive ? 'Active' : 'Inactive'}
+                      <tr key={cls.id} className={cn(LIST_ROW, !cls.isActive && 'bg-zinc-50/60')}>
+                        <td className="py-3 pl-5 pr-4 align-middle">
+                          <Link href={`/admin/classes/${cls.id}`} className="group flex min-w-0 items-center gap-3">
+                            <span
+                              className={cn(
+                                'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold ring-1',
+                                cls.isActive
+                                  ? 'bg-gradient-to-br from-emerald-100 to-teal-50 text-emerald-800 ring-emerald-200/70'
+                                  : 'bg-zinc-100 text-zinc-500 ring-zinc-200',
+                              )}
+                              aria-hidden
+                            >
+                              {classBadge(cls.name)}
                             </span>
+                            <div className="min-w-0 flex-1">
+                              <FitText text={cls.name} steps={[18, 26]} className="font-semibold text-zinc-900 group-hover:text-emerald-700" />
+                              <FitText text={cls.level ?? cls.academicYear} steps={[22, 30]} className="text-[11px] text-zinc-500" />
+                            </div>
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          {teacher ? (
+                            <div className="flex min-w-0 items-center gap-2">
+                              <Avatar name={teacher} />
+                              <FitText text={teacher} steps={[16, 24]} className="min-w-0 flex-1 text-zinc-700" />
+                            </div>
                           ) : (
-                          <button
-                            type="button"
-                            onClick={() => toggle(cls.id)}
-                            className={cn(
-                              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
-                              cls.isActive
-                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 hover:bg-emerald-100'
-                                : 'bg-zinc-100 text-zinc-500 ring-1 ring-zinc-200 hover:bg-zinc-200',
-                            )}
-                          >
-                            <ToggleLeft size={11} />
-                            {cls.isActive ? 'Active' : 'Inactive'}
-                          </button>
+                            <span className="inline-flex items-center gap-1 text-xs italic text-zinc-400">
+                              <UserX className="h-3.5 w-3.5" /> Non attribué
+                            </span>
                           )}
                         </td>
-                        <td className="px-5 py-4 text-right">
-                          <div className="inline-flex items-center gap-3">
+                        <td className="px-4 py-3 align-middle">
+                          <FitText text={cls.sectionName} steps={[18, 26]} className="font-medium text-zinc-700" />
+                          {cls.optionName && (
+                            <span
+                              className="mt-0.5 inline-block max-w-full truncate rounded-md bg-sky-50 px-1.5 py-px text-[11px] font-medium text-sky-800 ring-1 ring-sky-100"
+                              title={cls.optionName}
+                            >
+                              {cls.optionName}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right align-middle tabular-nums">
+                          <span className="text-sm font-bold text-zinc-900">{cls.studentCount ?? 0}</span>
+                          {cls.capacity != null && <span className="text-xs text-zinc-400"> / {cls.capacity}</span>}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          {pct != null ? <OccupancyBar pct={pct} /> : <span className="text-xs text-zinc-300">—</span>}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          {deskOnly ? (
+                            <StatusPill
+                              label={cls.isActive ? 'Active' : 'Inactive'}
+                              className={cls.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500'}
+                            />
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => void downloadRoster(cls.id, cls.name)}
-                              className="text-xs font-medium text-zinc-500 hover:text-emerald-700 inline-flex items-center gap-1"
+                              onClick={() => toggle(cls.id)}
+                              title={cls.isActive ? 'Désactiver la classe' : 'Réactiver la classe'}
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset transition-colors',
+                                cls.isActive
+                                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-zinc-100 text-zinc-500 ring-zinc-200 hover:bg-zinc-200',
+                              )}
                             >
-                              <Download size={12} />
-                              Liste
+                              {cls.isActive ? <ToggleRight className="h-3.5 w-3.5" /> : <ToggleLeft className="h-3.5 w-3.5" />}
+                              {cls.isActive ? 'Active' : 'Inactive'}
                             </button>
-                            <Link
-                              href={`/admin/cards?classId=${cls.id}`}
-                              className="text-xs font-medium text-zinc-500 hover:text-emerald-700"
-                            >
-                              Cartes
-                            </Link>
+                          )}
+                        </td>
+                        <td className="py-3 pl-2 pr-5 align-middle">
+                          <div className="flex items-center justify-end gap-1">
                             <Link
                               href={`/admin/classes/${cls.id}`}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:text-emerald-800 opacity-80 group-hover:opacity-100"
+                              title="Ouvrir la classe"
+                              aria-label={`Ouvrir ${cls.name}`}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 transition-colors hover:bg-emerald-100"
                             >
-                              Ouvrir
-                              <ChevronRight size={14} />
+                              <ChevronRight className="h-4 w-4" />
                             </Link>
-                            {!deskOnly && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(cls)}
-                                className="text-xs font-medium text-rose-500 hover:text-rose-700 inline-flex items-center gap-1"
-                              >
-                                <Trash2 size={12} />
-                                Supprimer
-                              </button>
-                            )}
+                            <RowActionsMenu
+                              actions={[
+                                {
+                                  id: 'open',
+                                  label: 'Ouvrir la classe',
+                                  onClick: () => router.push(`/admin/classes/${cls.id}`),
+                                },
+                                {
+                                  id: 'roster',
+                                  label: 'Télécharger la liste (CSV)',
+                                  onClick: () => void downloadRoster(cls.id, cls.name),
+                                },
+                                {
+                                  id: 'cards',
+                                  label: 'Cartes des élèves',
+                                  onClick: () => router.push(`/admin/cards?classId=${cls.id}`),
+                                },
+                                ...(!deskOnly
+                                  ? [
+                                      {
+                                        id: 'delete',
+                                        label: 'Supprimer la classe',
+                                        danger: true,
+                                        onClick: () => setDeleteTarget(cls),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>

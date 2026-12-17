@@ -1,6 +1,7 @@
 import { downloadBlob } from '@/lib/finance/download-blob'
 import { parseContentDispositionFilename } from '@/lib/download-blob'
 import { apiClient } from '@/lib/api/client'
+import type { FreeAmountAllocation } from '@/lib/finance/free-amount'
 import { dedupeClassList } from '@/lib/academic/class-identity'
 import { normalizeFinanceAiInsights } from '@/lib/admin/finance-ai.utils'
 import {
@@ -37,8 +38,14 @@ import type {
   PaymentDeclarationDto,
   PaymentDeclarationPage,
   PaymentDeclarationStudentLookup,
+  FamilyFile,
+  PaymentPromise,
+  PaymentPromiseCreateInput,
+  PaymentPromiseStatus,
+  PaymentPromiseWaiver,
 } from '@/types/finance'
 import type { FeeCategoryItem, PaymentProfile, PendingVerificationItem } from '@/types/admin'
+import { normalizePaymentPromises } from '@/lib/finance/payment-promises'
 import type {
   CashJournalParams,
   CashJournalReport,
@@ -262,8 +269,9 @@ export const financeRoleApi = {
     comment?: string
     feeStructureId?: number
     monthYear?: string
+    /** Ligne de barème (feeStructureId) ou échéance sans barème (obligationId seul). */
     fees?: Array<{
-      feeStructureId: number
+      feeStructureId?: number
       monthYear?: string
       amount: number
       obligationId?: number
@@ -276,6 +284,9 @@ export const financeRoleApi = {
     amountPaidUSD?: number
     amountPaidCDF?: number
     idempotencyKey?: string
+    /** Montant libre : le serveur impute sur les échéances les plus anciennes. */
+    allocation?: 'OLDEST_FIRST'
+    amountCurrency?: 'USD' | 'CDF'
   }) => {
     const { idempotencyKey, ...body } = payload
     return apiClient
@@ -289,6 +300,12 @@ export const financeRoleApi = {
       })
   },
 
+  /** Répartition d'un montant libre sur les échéances (aucune écriture). */
+  allocationPreview: (payload: { studentId: number; amount: number; amountCurrency: 'USD' | 'CDF' }) =>
+    apiClient
+      .post('/finance/payments/allocation-preview', payload)
+      .then((r) => r.data.data as FreeAmountAllocation),
+
   /** Encaissement inter-sites — float local, dette campus d’inscription. */
   processCrossCampusPayment: (payload: {
     studentId: number
@@ -299,7 +316,7 @@ export const financeRoleApi = {
     paymentMethod: 'CASH' | 'MOBILE_MONEY' | 'CARD'
     notes?: string
     monthYear?: string
-    fees?: Array<{ feeStructureId: number; monthYear?: string; amount: number }>
+    fees?: Array<{ feeStructureId?: number; monthYear?: string; amount: number; obligationId?: number }>
     idempotencyKey?: string
   }) => {
     const { idempotencyKey, ...body } = payload
@@ -419,9 +436,14 @@ export const financeRoleApi = {
   getHighRisk: () =>
     apiClient.get('/finance/payments/risks/high-risk').then(r => r.data.data),
 
-  triggerDebtReminders: (payload?: DebtReminderTriggerInput) =>
+  /** `idempotencyKey` : une clé par envoi réel (voir reminder-send-key), aucune pour une prévisualisation. */
+  triggerDebtReminders: (payload?: DebtReminderTriggerInput, idempotencyKey?: string) =>
     apiClient
-      .post('/finance/debt-reminders/trigger', payload ?? {})
+      .post(
+        '/finance/debt-reminders/trigger',
+        payload ?? {},
+        idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
+      )
       .then(r => r.data.data as DebtReminderTriggerResult),
 
   getDebtReminderPolicy: () =>
@@ -452,10 +474,38 @@ export const financeRoleApi = {
       .post(`/finance/debt-reminders/today/${studentId}/opened`)
       .then((r) => r.data.data),
 
-  dispatchDeskReminders: (studentIds: number[]) =>
+  /** `idempotencyKey` : la même clé pour un nouvel essai, sinon un double clic relancerait deux fois. */
+  dispatchDeskReminders: (studentIds: number[], idempotencyKey: string) =>
     apiClient
-      .post('/finance/debt-reminders/today/dispatch', { studentIds })
+      .post('/finance/debt-reminders/today/dispatch', { studentIds }, { headers: { 'Idempotency-Key': idempotencyKey } })
       .then((r) => r.data.data as DeskReminderDispatch),
+
+  // ── Promesses de paiement (interrupteur DEBT_PROMISES_ENABLED : 404 tant qu'il est coupé) ──
+  listPaymentPromises: (params?: { status?: PaymentPromiseStatus; studentId?: number }) =>
+    apiClient
+      .get('/finance/debt-reminders/promises', { params })
+      .then((r) => normalizePaymentPromises(r.data.data)),
+
+  /** `idempotencyKey` : une clé par saisie, pour qu'un double clic ne crée qu'une promesse. */
+  createPaymentPromise: (input: PaymentPromiseCreateInput, idempotencyKey: string) =>
+    apiClient
+      .post('/finance/debt-reminders/promises', input, { headers: { 'Idempotency-Key': idempotencyKey } })
+      .then((r) => r.data.data as PaymentPromise),
+
+  cancelPaymentPromise: (id: number, reason: string) =>
+    apiClient
+      .post(`/finance/debt-reminders/promises/${id}/cancel`, { reason })
+      .then((r) => r.data.data as PaymentPromise),
+
+  getFamilyFile: (studentId: number) =>
+    apiClient
+      .get('/finance/debt-reminders/family-file', { params: { studentId } })
+      .then((r) => r.data.data as FamilyFile),
+
+  grantPaymentPromiseWaiver: (input: { studentId: number; reason: string; validDays: number }) =>
+    apiClient
+      .post('/finance/debt-reminders/promises/waivers', input)
+      .then((r) => r.data.data as PaymentPromiseWaiver),
 
   runLateFees: () =>
     apiClient
@@ -815,6 +865,24 @@ export const financeRoleApi = {
     apiClient
       .get('/finance/reports/monthly-situation', { params })
       .then((r) => r.data.data as import('@/types/finance').MonthlySituationReport),
+
+  /** Mois clôturés de l'école (du plus ancien au plus récent). */
+  listMonthClosures: () =>
+    apiClient
+      .get('/finance/reports/monthly-situation/closures')
+      .then((r) => r.data.data as import('@/types/finance').MonthClosureListItem[]),
+
+  /** Vérifications avant clôture d'un mois calendaire "AAAA-MM". */
+  getMonthClosureReadiness: (month: string) =>
+    apiClient
+      .get(`/finance/reports/monthly-situation/${month}/close-readiness`)
+      .then((r) => r.data.data as import('@/types/finance').MonthClosureReadiness),
+
+  /** Clôture définitive du mois (direction) : le rapport est figé avec son empreinte. */
+  closeMonth: (month: string) =>
+    apiClient
+      .post(`/finance/reports/monthly-situation/${month}/close`, {})
+      .then((r) => r.data.data as { closureId: number; month: string; snapshotSha256: string }),
 
   exportMonthlySituationPdf: async (params: {
     from: string

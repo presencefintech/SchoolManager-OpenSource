@@ -2,7 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
+import { zodOutputResolver } from '@/lib/forms/zod-form-resolver'
 import { Loader2, X, FileEdit } from 'lucide-react'
 import { motion } from 'framer-motion'
 import {
@@ -85,7 +85,7 @@ export function AdminProfileModal({
     reset,
     formState: { errors, isDirty },
   } = useForm<AdminProfileForm>({
-    resolver: zodResolver(adminProfileSchema),
+    resolver: zodOutputResolver(adminProfileSchema),
   })
 
   useEffect(() => {

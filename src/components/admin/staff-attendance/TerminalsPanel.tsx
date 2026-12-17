@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Monitor, Plus, X, Loader2, Wifi, WifiOff, AlertTriangle, Link2 } from 'lucide-react'
+import { Monitor, Plus, X, Loader2, Wifi, WifiOff, AlertTriangle, Link2, Pencil, Check } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { getApiErrorMessage } from '@/lib/api/client'
@@ -111,6 +111,8 @@ export function TerminalsPanel() {
   const [error, setError] = useState('')
   const [validationDetails, setValidationDetails] = useState<string[]>([])
   const [assignTarget, setAssignTarget] = useState<UnmatchedCode | null>(null)
+  const [renamingId, setRenamingId] = useState<number | null>(null)
+  const [renameValue, setRenameValue] = useState('')
 
   const terminalsQuery = useQuery({
     queryKey: staffAttendanceKeys.terminals(),
@@ -133,6 +135,25 @@ export function TerminalsPanel() {
     mutationFn: ({ id, active }: { id: number; active: boolean }) => staffAttendanceApi.updateTerminal(id, { active }),
     onSuccess: () => qc.invalidateQueries({ queryKey: staffAttendanceKeys.terminals() }),
   })
+  const renameMut = useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) => staffAttendanceApi.updateTerminal(id, { name }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: staffAttendanceKeys.terminals() })
+      setRenamingId(null)
+    },
+  })
+
+  function startRename(id: number, currentName: string) {
+    setRenamingId(id)
+    setRenameValue(currentName)
+  }
+
+  function submitRename(e: React.FormEvent) {
+    e.preventDefault()
+    const name = renameValue.trim()
+    if (!name || renamingId == null) return
+    renameMut.mutate({ id: renamingId, name })
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -182,8 +203,30 @@ export function TerminalsPanel() {
               return (
                 <div key={t.id} className="bg-white rounded-2xl border border-zinc-200 p-4 space-y-2">
                   <div className="flex items-start justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-zinc-900">{t.name}</p>
+                    <div className="min-w-0 flex-1">
+                      {renamingId === t.id ? (
+                        <form onSubmit={submitRename} className="flex items-center gap-1">
+                          <input
+                            autoFocus
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Escape') setRenamingId(null) }}
+                            className="text-sm font-semibold text-zinc-900 px-1.5 py-0.5 rounded border border-emerald-300 focus:outline-none focus:ring-1 focus:ring-emerald-400 min-w-0 flex-1"
+                          />
+                          <button type="submit" disabled={renameMut.isPending} className="p-1 rounded text-emerald-600 hover:bg-emerald-50 flex-shrink-0">
+                            {renameMut.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startRename(t.id, t.name)}
+                          className="group flex items-center gap-1.5 text-sm font-semibold text-zinc-900 hover:text-emerald-700"
+                        >
+                          {t.name}
+                          <Pencil size={11} className="text-zinc-300 group-hover:text-emerald-500 flex-shrink-0" />
+                        </button>
+                      )}
                       <p className="text-xs text-zinc-400 font-mono">{t.serialNumber}</p>
                     </div>
                     <span

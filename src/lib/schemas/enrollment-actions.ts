@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const enrollSessionSchema = z.object({
-  sessionId: z.coerce.number({ invalid_type_error: 'Session requise' }).positive('Session requise'),
+  sessionId: z.coerce.number({ error: 'Session requise' }).positive('Session requise'),
   classId: z.preprocess(
     (v) => (v === '' || v == null ? undefined : Number(v)),
     z.number().positive().optional(),

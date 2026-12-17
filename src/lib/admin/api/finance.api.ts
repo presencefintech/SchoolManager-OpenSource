@@ -29,8 +29,7 @@ import type {
   BulkMoratoriumPayload, FeeStructurePayload, CreateFeeStructurePayload, UpdateFeeStructurePayload,
   CreateFeeCategoryPayload, UpdateFeeCategoryPayload, FeeCategoryItem, LinkOrphanPayload, AdvancedSearchParams,
   UpsertFeeCatalogV2Payload, FeeCatalogV2, AssignStudentCategoryPayload, AssignStudentCategoryResult,
-  StudentFeeCategory, StudentFeeCategoryInput, StudentFeeCategoryList, StudentFeeCategoriesOverview,
-  CalculateObligationsResult,
+  StudentFeeCategory, StudentFeeCategoryInput, StudentFeeCategoryList,
   ApplyObligationManualDiscountPayload, ApplyObligationManualDiscountResult,
   BulkApplyFeeStructurePayload, BulkApplyFeeStructureResult,
   PaymentProfile, UpsertPaymentProfilePayload, SessionEnrollment, MoratoriumPolicy,
@@ -552,11 +551,49 @@ export const financeApi = {
       .post('/finance/fees', payload)
       .then((r) => r.data.data as import('@/types/finance').CreateFeeResult),
 
+  /** Récapitulatif par classe : prix par catégorie d'élève, échéances, total de l'année. */
+  getClassFeeMatrix: (academicYearId: number) =>
+    apiClient
+      .get('/finance/fees/class-matrix', { params: { academicYearId } })
+      .then((r) => r.data.data as import('@/types/finance').ClassFeeMatrix),
+
+  /** Modifie les prix d'un frais pour une classe, puis recalcule ses élèves. */
+  setClassFeePrices: (payload: import('@/types/finance').SetClassFeePricesPayload) =>
+    apiClient
+      .put('/finance/fees/class-matrix', payload)
+      .then((r) => r.data.data as import('@/types/finance').SetClassFeePricesResult),
+
+  /** Aperçu sans écriture : qui paie combien, combien d'élèves, total attendu. */
+  previewFee: (payload: import('@/types/finance').CreateFeePayload) =>
+    apiClient
+      .post('/finance/fees/preview', payload)
+      .then((r) => r.data.data as import('@/types/finance').FeePreviewMatrix),
+
   /** Catégories de profil élève : les codes attendus par POST /finance/fees (studentCategories). */
   listStudentProfileCategories: () =>
     apiClient
       .get('/finance/student-categories')
       .then((r) => (r.data.data ?? []) as import('@/types/finance').StudentProfileCategoryItem[]),
+
+  /** Catégorie principale de l'élève (Ancien, Nouveau…) — Standard ne se supprime pas. */
+  createStudentProfileCategory: (body: import('@/types/finance').StudentProfileCategoryInput & { name: string }) =>
+    apiClient
+      .post('/finance/student-categories', body)
+      .then((r) => r.data.data as import('@/types/finance').StudentProfileCategoryItem),
+
+  updateStudentProfileCategory: (id: number, body: import('@/types/finance').StudentProfileCategoryInput) =>
+    apiClient
+      .patch(`/finance/student-categories/${id}`, body)
+      .then((r) => r.data.data as import('@/types/finance').StudentProfileCategoryItem),
+
+  deleteStudentProfileCategory: (id: number) =>
+    apiClient.delete(`/finance/student-categories/${id}`).then((r) => r.data.data),
+
+  /** Catégories facultatives : l'école en utilise-t-elle (tarif, remise ou élève rattaché) ? */
+  getStudentCategoryUsage: () =>
+    apiClient
+      .get('/finance/student-categories/usage')
+      .then((r) => r.data.data as import('@/types/finance').StudentCategoryUsage),
 
   listStudentFeeCategories: (includeInactive = false) =>
     apiClient
@@ -576,24 +613,6 @@ export const financeApi = {
     apiClient
       .put('/finance/student-fee-categories/settings/cap', { maxCumulativeDiscountPercent })
       .then((r) => r.data.data as { maxCumulativeDiscountPercent: number | null }),
-
-  getStudentFeeCategories: (studentId: number, sessionId?: number) =>
-    apiClient
-      .get(`/finance/students/${studentId}/fee-categories`, { params: sessionId ? { sessionId } : {} })
-      .then((r) => r.data.data as StudentFeeCategoriesOverview),
-
-  assignStudentFeeCategory: (
-    studentId: number,
-    payload: { categoryId: number; sessionId?: number | null; reason?: string },
-  ) =>
-    apiClient
-      .post(`/finance/students/${studentId}/fee-categories`, payload)
-      .then((r) => r.data.data as { obligations: CalculateObligationsResult | null }),
-
-  revokeStudentFeeCategory: (studentId: number, assignmentId: number, reason?: string) =>
-    apiClient
-      .delete(`/finance/students/${studentId}/fee-categories/${assignmentId}`, { data: { reason } })
-      .then((r) => r.data.data as { obligations: CalculateObligationsResult | null }),
 
   /** Affecte la catégorie tarifaire et recalcule les obligations */
   assignStudentCategory: (studentId: number, payload: AssignStudentCategoryPayload) =>

@@ -6,16 +6,18 @@ import { jsPDF } from 'jspdf'
 import type { StudentCardData } from '@/types/student-card'
 import { StudentCardPreview } from '@/components/student-card/student-card-preview'
 import { CARD_HEIGHT_MM, CARD_WIDTH_MM } from './card-dimensions'
-import { CARD } from './card-layout'
+import { CARD, CARD_QR_COLOR } from './card-layout'
 import {
   CARD_EXPORT_SCALE,
   findStudentCardElement,
   waitForCardLayout,
+  withHtml2CanvasBaselineFix,
 } from './capture-ready'
-import { prepareStudentCardAssets, type StudentCardAssets } from './resolve-assets'
+import { prepareStudentCardAssets, type QrVector, type StudentCardAssets } from './resolve-assets'
 import { printStudentCardInPlace } from './print-in-place'
 import {
   computeCr80ImagePlacement,
+  computeTopAnchoredCoverCrop,
   PRINT_WINDOW_FALLBACK_MS,
   sanitizePrintDocumentTitle,
 } from './export-geometry'
@@ -56,10 +58,47 @@ function applyCr80BoxStyles(el: HTMLElement, unit: 'px' | 'mm'): void {
 }
 
 /**
+ * Peint le QR directement sur la capture, module par module : net au scan et indépendant
+ * de toute image. Modules entiers en pixels, sinon le lissage brouille les bords.
+ */
+function paintQrOnCapture(canvas: HTMLCanvasElement, card: HTMLElement, qr: QrVector | null): void {
+  const target = card.querySelector('.student-card-qr-image')
+  const ctx = canvas.getContext('2d')
+  if (!qr || !target || !ctx) {
+    throw new Error('QR code absent de la capture — export annulé.')
+  }
+
+  const scale = canvas.width / CARD.widthPx
+  const cardRect = card.getBoundingClientRect()
+  const rect = target.getBoundingClientRect()
+  const side = rect.width * scale
+  const moduleSize = Math.floor(side / qr.size)
+  if (moduleSize < 1) throw new Error('QR code trop petit pour cet export.')
+
+  const left = (rect.left - cardRect.left) * scale
+  const top = (rect.top - cardRect.top) * scale
+  const offset = (side - moduleSize * qr.size) / 2
+  const x0 = Math.round(left + offset)
+  const y0 = Math.round(top + offset)
+
+  // html2canvas laisse son échelle active sur le contexte : on dessine ici en pixels réels
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(Math.floor(left), Math.floor(top), Math.ceil(side), Math.ceil(side))
+  ctx.fillStyle = CARD_QR_COLOR
+  for (const run of qr.runs) {
+    ctx.fillRect(x0 + run.x * moduleSize, y0 + run.y * moduleSize, run.width * moduleSize, moduleSize)
+  }
+}
+
+/**
  * Clone hors écran à taille CR80 fixe — évite la découpe html2canvas
  * quand l’aperçu est dans un panneau scrollable / transformé.
  */
-async function captureCardToCanvas(sourceCard: HTMLElement): Promise<HTMLCanvasElement> {
+async function captureCardToCanvas(
+  sourceCard: HTMLElement,
+  qr: QrVector | null,
+): Promise<HTMLCanvasElement> {
   const mount = document.createElement('div')
   mount.setAttribute('aria-hidden', 'true')
   mount.style.cssText = [
@@ -84,7 +123,7 @@ async function captureCardToCanvas(sourceCard: HTMLElement): Promise<HTMLCanvasE
   try {
     await waitForCardLayout(clone)
 
-    const canvas = await html2canvas(clone, {
+    const canvas = await withHtml2CanvasBaselineFix(() => html2canvas(clone, {
       scale: CARD_EXPORT_SCALE,
       useCORS: true,
       allowTaint: true,
@@ -99,18 +138,55 @@ async function captureCardToCanvas(sourceCard: HTMLElement): Promise<HTMLCanvasE
       height: CARD.heightPx,
       windowWidth: CARD.widthPx,
       windowHeight: CARD.heightPx,
+      ignoreElements: (element) => element.classList.contains('student-card-qr-image'),
       onclone: (_doc, cloned) => {
         applyCr80BoxStyles(cloned, 'px')
       },
-    })
+    }))
 
     if (!canvas.width || !canvas.height) {
       throw new Error('Capture carte vide — réessayez après chargement complet de la photo/QR.')
     }
 
+    paintQrOnCapture(canvas, clone, qr)
     return canvas
   } finally {
     if (mount.parentNode) document.body.removeChild(mount)
+  }
+}
+
+/**
+ * html2canvas ignore `object-fit` : la photo doit déjà avoir le ratio du cadre pour ne pas être étirée.
+ * En cas d'échec, l'image d'origine reste utilisable (étirée plutôt qu'absente).
+ */
+async function cropPhotoForCapture(photoSrc: string): Promise<string> {
+  try {
+    const image = new Image()
+    image.src = photoSrc
+    await image.decode()
+
+    const border = CARD.photo.borderWidth * 2
+    const crop = computeTopAnchoredCoverCrop(
+      image.naturalWidth,
+      image.naturalHeight,
+      CARD.photo.width - border,
+      CARD.photo.height - border,
+    )
+    if (!crop) return photoSrc
+
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(crop.sw)
+    canvas.height = Math.round(crop.sh)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return photoSrc
+
+    // JPEG sans transparence : fond blanc plutôt que noir pour un PNG détouré
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(image, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.92)
+  } catch {
+    return photoSrc
   }
 }
 
@@ -206,7 +282,12 @@ async function resolveCardElement(
 
   // Toujours remonter hors écran : le clone du DOM visible est recadré
   // par overflow / transform du panneau d’aperçu.
-  return { ...(await mountCardOffscreen(data, resolved)), assets: resolved }
+  // photoDisplaySrc retiré : une adresse externe rendrait le canvas inexportable
+  const photoSrc = await cropPhotoForCapture(resolved.photoSrc)
+  return {
+    ...(await mountCardOffscreen(data, { ...resolved, photoSrc, photoDisplaySrc: null })),
+    assets: resolved,
+  }
 }
 
 async function renderCardBlob(
@@ -215,7 +296,7 @@ async function renderCardBlob(
 ): Promise<{ blob: Blob; assets: StudentCardAssets }> {
   const { card, cleanup, assets } = await resolveCardElement(data, options)
   try {
-    const canvas = await captureCardToCanvas(card)
+    const canvas = await captureCardToCanvas(card, assets.qr)
     const blob = await canvasToCr80Pdf(canvas)
     return { blob, assets }
   } finally {
@@ -265,10 +346,6 @@ const PRINT_PAGE_CSS = `
     margin: 0 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-  }
-  .student-card-qr-image {
-    object-fit: contain !important;
-    aspect-ratio: 1 / 1 !important;
   }
 `
 

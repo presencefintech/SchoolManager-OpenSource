@@ -37,6 +37,14 @@ export type DocumentVerifySuccess = {
   contentHashValid: boolean
   verifyUrl: string
   manualVerifyUrl: string
+  /** Bulletin seulement (jamais le détail des notes). Absent sur un serveur plus ancien. */
+  bulletin?: BulletinVerifyDetails | null
+}
+
+export type BulletinVerifyDetails = {
+  termLabel: string | null
+  percentage: number | null
+  decisionLabel: string | null
 }
 
 export type DocumentVerifyResult =

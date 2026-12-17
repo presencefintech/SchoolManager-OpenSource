@@ -98,3 +98,50 @@ describe('fee-schedule.utils', () => {
     ])
   })
 })
+
+describe('fee-schedule.utils — échéances sans barème (« Créer un frais »)', () => {
+  const echeance = (obligationId: number, overrides: Partial<FeeScheduleLineDto> = {}) =>
+    line({
+      feeStructureId: null,
+      obligationId,
+      billingPeriod: 'ONE_TIME',
+      categoryName: `Fonctionnement #${obligationId}`,
+      amount: 40,
+      amountRemaining: 40,
+      monthYear: '2026-10',
+      ...overrides,
+    })
+
+  it('une clé par échéance, même dans le même mois', () => {
+    expect(feeScheduleLineKey(echeance(7))).toBe('o:7')
+    expect(feeScheduleLineKey(echeance(8))).not.toBe(feeScheduleLineKey(echeance(7)))
+  })
+
+  it('payable tant qu’il reste un montant, y compris un mois à venir (paiement d’avance)', () => {
+    expect(isPayableFeeLine(echeance(7, { status: 'UPCOMING' }))).toBe(true)
+    expect(isPayableFeeLine(echeance(7, { status: 'PAID', amountRemaining: 0 }))).toBe(false)
+  })
+
+  it('deux échéances du même mois se sélectionnent séparément', () => {
+    const a = echeance(7)
+    const b = echeance(8)
+    const afterA = toggleContiguousFeeSelection(a, [], [a, b])
+    const afterB = toggleContiguousFeeSelection(b, afterA, [a, b])
+    expect(afterB.map((s) => feeScheduleLineKey(s.line))).toEqual(['o:7', 'o:8'])
+    expect(toggleContiguousFeeSelection(a, afterB, [a, b]).map((s) => feeScheduleLineKey(s.line))).toEqual(['o:8'])
+  })
+
+  it('envoie { obligationId, amount } sans barème ; une ligne de barème garde son feeStructureId', () => {
+    const payload = buildPaymentFeeLines(
+      [
+        { line: echeance(7), amount: 25 },
+        { line: line({ feeStructureId: 3, monthYear: '2026-10' }), amount: 50 },
+      ],
+      new Map([[3, 99]]),
+    )
+    expect(payload).toEqual([
+      { obligationId: 7, amount: 25 },
+      { feeStructureId: 3, monthYear: '2026-10', amount: 50, obligationId: 99 },
+    ])
+  })
+})

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, FileDown, Loader2, MessageSquare, Pencil, Trash2 } from 'lucide-react'
+import { Check, FileDown, History, Loader2, MessageSquare, Pencil, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { teacherGradesApi } from '@/lib/teacher/api/grades.api'
 import { gradeEntryAgainstMax } from '@/lib/teacher/schemas/grade-entry.schema'
@@ -13,6 +13,10 @@ import type {
 } from '@/types/teacher-grades'
 import { EVAL_TYPE_LABELS } from '@/types/teacher-grades'
 import { getApiErrorMessage } from '@/lib/api/client'
+import { isOverrideReasonValid, OVERRIDE_REASON_MIN_LENGTH } from '@/lib/grades/locked-override'
+import { gradeHistoryApi } from '@/lib/grades/history.api'
+import { GradeHistoryDialog } from '@/components/grades/GradeHistoryDialog'
+import type { GradeHistory, GradeHistoryQuery } from '@/types/grade-history'
 
 type DraftCell = {
   score: string
@@ -41,6 +45,8 @@ type Props = {
       reason?: string | null
     },
   ) => Promise<{ evaluationId?: number; upserted: number }>
+  /** Historique d'une case (espace enseignant par défaut). */
+  loadHistory?: (q: GradeHistoryQuery) => Promise<GradeHistory>
 }
 
 const TJ_TYPES: EvaluationType[] = ['INTERRO', 'TP', 'DEVOIR']
@@ -121,6 +127,7 @@ export function GradebookGrid({
   onEditEvaluation,
   onDeleteEvaluation,
   upsertGrades,
+  loadHistory = gradeHistoryApi.teacher,
 }: Props) {
   const queryClient = useQueryClient()
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map())
@@ -130,10 +137,17 @@ export function GradebookGrid({
     grid.evaluations[0]?.id ?? null,
   )
   const [commentStudentId, setCommentStudentId] = useState<number | null>(null)
+  const [historyOf, setHistoryOf] = useState<GradeHistoryQuery | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const saveGrades = upsertGrades ?? teacherGradesApi.upsertGrades
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Période verrouillée mais saisie permise (dérogation) : chaque envoi porte le motif tapé ici. */
+  const lockedOverride = grid.writable && grid.termStatus === 'LOCKED'
+  const [overrideReason, setOverrideReason] = useState('')
+  const overrideReasonRef = useRef('')
+  overrideReasonRef.current = overrideReason
+  const reasonMissing = lockedOverride && !isOverrideReasonValid(overrideReason)
 
   useEffect(() => {
     draftsRef.current = drafts
@@ -227,12 +241,17 @@ export function GradebookGrid({
         .filter((g): g is NonNullable<typeof g> => g != null)
 
       if (grades.length === 0) return { upserted: 0 }
+      if (lockedOverride && !isOverrideReasonValid(overrideReasonRef.current)) {
+        throw new Error(
+          `Période verrouillée : indiquez le motif de la modification (${OVERRIDE_REASON_MIN_LENGTH} caractères au moins).`,
+        )
+      }
       return saveGrades(evaluationId, {
         grades,
-        reason: 'Saisie enseignant — grille de cotation',
+        reason: lockedOverride ? overrideReasonRef.current.trim() : 'Saisie enseignant — grille de cotation',
       })
     },
-    [grid.evaluations, grid.students, saveGrades],
+    [grid.evaluations, grid.students, saveGrades, lockedOverride],
   )
 
   const flushDirty = useCallback(async () => {
@@ -264,10 +283,12 @@ export function GradebookGrid({
     if (!grid.writable) return
     setSaveStatus('dirty')
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
+    // Dérogation sans motif : on garde la saisie, l'envoi attend le motif.
+    if (lockedOverride && !isOverrideReasonValid(overrideReasonRef.current)) return
     autoSaveTimer.current = setTimeout(() => {
       void flushDirty()
     }, 1200)
-  }, [flushDirty, grid.writable])
+  }, [flushDirty, grid.writable, lockedOverride])
 
   const saveMutation = useMutation({
     mutationFn: async (evaluationId: number) => {
@@ -372,7 +393,7 @@ export function GradebookGrid({
           {activeEvalId != null && grid.writable && (
             <button
               type="button"
-              disabled={saveMutation.isPending || !(dirtyByEval.get(activeEvalId) ?? 0)}
+              disabled={saveMutation.isPending || reasonMissing || !(dirtyByEval.get(activeEvalId) ?? 0)}
               onClick={() => {
                 if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
                 saveMutation.mutate(activeEvalId)
@@ -384,6 +405,32 @@ export function GradebookGrid({
           )}
         </div>
       </div>
+
+      {lockedOverride && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+          <p className="font-semibold">Période verrouillée : modification en dérogation</p>
+          <p className="mt-1 text-xs">
+            Chaque note modifiée est tracée au journal avec votre nom et ce motif. Les enseignants ne peuvent plus
+            modifier cette période.
+          </p>
+          <label className="mt-2 block text-xs font-medium">
+            Motif de la modification (obligatoire)
+            <input
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+              onBlur={() => {
+                if (isOverrideReasonValid(overrideReason) && saveStatus === 'dirty') void flushDirty()
+              }}
+              maxLength={500}
+              placeholder="Ex. erreur de recopie signalée par le titulaire"
+              className="mt-1 w-full rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm text-slate-900 dark:border-amber-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </label>
+          {reasonMissing && saveStatus === 'dirty' && (
+            <p className="mt-1 text-xs font-semibold">Notes en attente : elles partiront dès que le motif est indiqué.</p>
+          )}
+        </div>
+      )}
 
       <p className="text-xs text-slate-500">
         Clavier : <kbd className="rounded bg-slate-100 px-1 dark:bg-slate-800">Entrée</kbd> /{' '}
@@ -464,6 +511,16 @@ export function GradebookGrid({
                           )}
                         >
                           <MessageSquare className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {activeEvalId != null && (
+                        <button
+                          type="button"
+                          title="Historique de la note (épreuve sélectionnée)"
+                          onClick={() => setHistoryOf({ evaluationId: activeEvalId, studentId: student.studentId })}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-teal-600"
+                        >
+                          <History className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
@@ -627,6 +684,14 @@ export function GradebookGrid({
             </div>
           </div>
         </div>
+      )}
+      {historyOf && (
+        <GradeHistoryDialog
+          query={historyOf}
+          studentLabel={grid.students.find((st) => st.studentId === historyOf.studentId)?.fullName ?? ''}
+          load={loadHistory}
+          onClose={() => setHistoryOf(null)}
+        />
       )}
     </div>
   )

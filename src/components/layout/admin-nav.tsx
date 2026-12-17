@@ -8,24 +8,72 @@ import {
   LogOut, LayoutDashboard, GraduationCap, Users, UserPlus,
   ShieldAlert, BookOpen, Activity, Wallet, Mail, School,
   Settings, CreditCard, FileText, Clock, Shield, Building2, Network,
-  Bell, Monitor, FolderOpen, Gavel, ChevronDown, RotateCcw, Fingerprint, UserCircle, QrCode, BarChart3, Megaphone, CalendarClock, Inbox, ClipboardList, Contact, Layers3, Smartphone, Upload, Ticket,
+  Bell, Monitor, FolderOpen, Gavel, ChevronDown, RotateCcw, Fingerprint, UserCircle, QrCode, BarChart3, Megaphone, CalendarClock, CalendarDays, Layers, Inbox, ClipboardList, Contact, Layers3, Smartphone, Upload, Ticket,
   Menu, X, BadgeCheck, NotebookPen, Calculator, Lock, ScrollText, LifeBuoy, Award, PackagePlus,
-  BadgePercent, SlidersHorizontal,
+  BadgePercent, SlidersHorizontal, FolderTree, UsersRound, Tags,
+  Stamp, CalendarRange, Sigma, Eye,
 } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { ThemePicker } from '@/components/theme/theme-picker'
 import { useAuth } from '@/providers/auth-provider'
+import { useDisbursementInbox } from '@/lib/hooks/use-disbursements'
 import { getAuthToken, getAuthSchoolId } from '@/lib/api/auth-storage'
 import { isItDesk, isManagerRole, type UserRole } from '@/types/auth'
 import { ManagerSpaceSwitcher } from '@/components/nav/ManagerSpaceSwitcher'
+import { canCorrectGuardians } from '@/lib/admin/guardians/guardian-errors'
+import { severityTotals, type AnomalyCounts } from '@/lib/admin/families/family-anomalies'
+import { familiesAnomaliesKey, isFamiliesUnavailable } from '@/lib/admin/families/families-query'
+import { canApproveCategoryChanges, canReviewCategories } from '@/lib/admin/student-categories/permissions'
+import { useCategoryReviewCounts } from '@/lib/admin/student-categories/hooks'
 import {
   dashboardApi, studentsApi,
   presencesApi, financeApi,
 } from '@/lib/admin/api'
 
 type SubLink = { label: string; href: string; icon: React.ElementType }
-type NavLink = { label: string; href: string; icon: React.ElementType; children?: SubLink[] }
+type NavLink = {
+  label: string
+  href: string
+  icon: React.ElementType
+  children?: SubLink[]
+  /** Lien réservé à certains rôles (sinon visible par tous ceux qui voient la section). */
+  visible?: (role?: UserRole) => boolean
+  /** Pastille de compteur. */
+  badge?: 'families' | 'categories' | 'approvals'
+}
+
+/** « Familles à vérifier » : secrétariat (IT), ADMIN, MANAGER, SUPER_ADMIN ; masqué si le serveur n'a pas encore la route. */
+const FAMILIES_LINK: NavLink = {
+  label: 'Familles à vérifier',
+  href: '/admin/familles',
+  icon: UsersRound,
+  visible: (role) => canCorrectGuardians(role),
+  badge: 'families',
+}
+/** « Catégories à vérifier » : secrétariat, comptabilité, Gérant, Admin ; masqué si le serveur n'a pas la route. */
+/** « Approbations » : dépenses soumises et écarts de caisse à trancher (Admin, Promoteur). */
+const APPROVALS_LINK: NavLink = {
+  label: 'Approbations',
+  href: '/admin/finance/approbations',
+  icon: Stamp,
+  visible: (role) => role === 'ADMIN' || role === 'PROMOTER',
+  badge: 'approvals',
+}
+/** « Vue groupe » : l'argent du groupe par école, $ et FC séparés (Promoteur, Admin). */
+const GROUP_VIEW_LINK: NavLink = {
+  label: 'Vue groupe',
+  href: '/admin/finance/vue-groupe',
+  icon: Eye,
+  visible: (role) => role === 'ADMIN' || role === 'PROMOTER',
+}
+const CATEGORIES_LINK: NavLink = {
+  label: 'Catégories à vérifier',
+  href: '/admin/categories',
+  icon: Tags,
+  visible: (role) => canReviewCategories(role),
+  badge: 'categories',
+}
 type NavSection = { title?: string; links: NavLink[] }
 
 const NAV_SECTIONS: NavSection[] = [
@@ -44,13 +92,20 @@ const NAV_SECTIONS: NavSection[] = [
       { label: 'Élèves', href: '/admin/students', icon: GraduationCap },
       { label: 'Import photos', href: '/admin/students/batch-photos', icon: Upload },
       { label: 'Doublons & corbeille', href: '/admin/students/merge', icon: Layers3 },
+      FAMILIES_LINK,
+      CATEGORIES_LINK,
       { label: 'Badges scolaires', href: '/admin/cards', icon: CreditCard },
       { label: 'Cartes parent', href: '/admin/desk?gap=pickup', icon: Contact },
       { label: 'Boîte d\'entrée', href: '/admin/inbox', icon: Inbox },
       { label: 'Pré-inscriptions', href: '/admin/pre-enrollments', icon: UserCircle },
       { label: 'Inscriptions', href: '/admin/enrollments', icon: UserPlus },
       { label: 'Classes', href: '/admin/classes', icon: BookOpen },
+      { label: 'Structure de l’école', href: '/admin/structure', icon: FolderTree },
+      { label: 'Niveaux RDC', href: '/admin/niveaux', icon: Layers },
+      { label: 'Structure de l’année', href: '/admin/structure-annee', icon: CalendarRange },
+      { label: 'Maxima des matières', href: '/admin/maxima', icon: Sigma },
       { label: 'Emploi du temps', href: '/admin/schedule', icon: CalendarClock },
+      { label: 'Calendrier scolaire', href: '/admin/calendar', icon: CalendarDays },
       { label: 'Devoirs', href: '/admin/devoirs', icon: NotebookPen },
       {
         label: 'Notes',
@@ -74,6 +129,8 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Finances',
     links: [
+      GROUP_VIEW_LINK,
+      APPROVALS_LINK,
       {
         label: 'Finance', href: '/admin/finance', icon: Wallet,
         children: [
@@ -129,6 +186,8 @@ const IT_NAV_SECTIONS: NavSection[] = [
       { label: 'Inscriptions', href: '/admin/enrollments', icon: UserPlus },
       { label: 'Pré-inscriptions', href: '/admin/pre-enrollments', icon: UserCircle },
       { label: 'Élèves', href: '/admin/students', icon: GraduationCap },
+      FAMILIES_LINK,
+      CATEGORIES_LINK,
       { label: 'Import photos', href: '/admin/students/batch-photos', icon: Upload },
       { label: 'Badges scolaires', href: '/admin/cards', icon: CreditCard },
       { label: 'Cartes parent', href: '/admin/desk?gap=pickup', icon: Contact },
@@ -143,6 +202,7 @@ const IT_NAV_SECTIONS: NavSection[] = [
     links: [
       { label: 'Présences', href: '/admin/presences', icon: Activity },
       { label: 'Emploi du temps', href: '/admin/schedule', icon: CalendarClock },
+      { label: 'Calendrier scolaire', href: '/admin/calendar', icon: CalendarDays },
       { label: 'Codes parents', href: '/admin/invitations', icon: Mail },
       { label: 'Communiqués', href: '/admin/announcements', icon: Megaphone },
       { label: 'Fichiers', href: '/admin/files', icon: FolderOpen },
@@ -211,6 +271,10 @@ export function AdminNav() {
     ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
     : 'AD'
   const sections = navForRole(user?.role)
+  // Lu après le montage (stockage de session) : la route n'existe pas encore sur le serveur.
+  const [familiesUnavailable, setFamiliesUnavailable] = useState(false)
+  useEffect(() => setFamiliesUnavailable(isFamiliesUnavailable()), [pathname])
+  const categoryCounts = useCategoryReviewCounts()
   const homeHref = isManagerRole(user?.role)
     ? '/admin/desk'
     : user?.role === 'IT' ? '/admin/inbox' : '/admin/dashboard'
@@ -291,7 +355,7 @@ export function AdminNav() {
               </p>
             )}
             <div className="space-y-0.5">
-              {links.map(({ label, href, icon: Icon, children }) => {
+              {links.filter((l) => (!l.visible || l.visible(user?.role)) && !(l.badge === 'families' && familiesUnavailable) && !(l.badge === 'categories' && categoryCounts.unavailable)).map(({ label, href, icon: Icon, children, badge }) => {
                 const expanded = !!children && pathname.startsWith(href)
                 const active = !children && pathname.startsWith(href)
 
@@ -317,6 +381,14 @@ export function AdminNav() {
                         )}
                       />
                       <span className="flex-1 leading-none">{label}</span>
+                      {badge === 'families' && <FamiliesNavBadge />}
+                      {badge === 'approvals' && <ApprovalsNavBadge />}
+                      {badge === 'categories' && (
+                        <CategoriesNavBadge
+                          needsReview={categoryCounts.needsReview}
+                          pending={canApproveCategoryChanges(user?.role) ? categoryCounts.pendingRequests : 0}
+                        />
+                      )}
                       {children && (
                         <ChevronDown
                           size={12}
@@ -393,6 +465,56 @@ export function AdminNav() {
         </Link>
         </div>
       </aside>
+    </>
+  )
+}
+
+/** Nombre de signalements qui bloquent les SMS, lu dans le cache de la page (aucun appel réseau depuis le menu). */
+/** Demandes de dépense en attente de décision (silencieux si la route n'existe pas encore). */
+function ApprovalsNavBadge() {
+  const { data } = useDisbursementInbox()
+  const n = data?.length ?? 0
+  if (!n) return null
+  return (
+    <span className="rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-bold leading-none text-white">{n > 99 ? '99+' : n}</span>
+  )
+}
+
+function FamiliesNavBadge() {
+  const { data } = useQuery<{ counts: AnomalyCounts }>({
+    queryKey: familiesAnomaliesKey(false),
+    enabled: false,
+  })
+  const blocking = data ? severityTotals(data.counts).blocking : 0
+  if (!blocking) return null
+  return (
+    <span className="rounded-full bg-red-500 px-1.5 py-px text-[10px] font-bold leading-none text-white">
+      {blocking > 99 ? '99+' : blocking}
+    </span>
+  )
+}
+
+/** Élèves « à vérifier » (ambre) et, pour un Admin, demandes de baisse en attente (bleu). */
+function CategoriesNavBadge({ needsReview, pending }: { needsReview: number; pending: number }) {
+  const fmt = (n: number) => (n > 99 ? '99+' : String(n))
+  return (
+    <>
+      {pending > 0 && (
+        <span
+          className="rounded-full bg-sky-600 px-1.5 py-px text-[10px] font-bold leading-none text-white"
+          title={`${pending} demande(s) à valider`}
+        >
+          {fmt(pending)}
+        </span>
+      )}
+      {needsReview > 0 && (
+        <span
+          className="rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-bold leading-none text-white"
+          title={`${needsReview} élève(s) à vérifier`}
+        >
+          {fmt(needsReview)}
+        </span>
+      )}
     </>
   )
 }

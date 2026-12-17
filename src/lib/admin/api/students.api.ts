@@ -153,8 +153,12 @@ export const studentsApi = {
     apiClient.post<{ success: boolean }>(`/admin/students/applications/${id}/reject`, { reason })
       .then(r => r.data),
 
-  securityAction: (id: number, action: StudentSecurityAction, reason?: string) =>
-    apiClient.post<{ success: boolean }>(`/admin/students/${id}/security-action`, { action, reason })
+  securityAction: (id: number, action: StudentSecurityAction, reason?: string, notifyParents?: boolean) =>
+    apiClient.post<{ success: boolean }>(`/admin/students/${id}/security-action`, {
+      action,
+      reason,
+      ...(notifyParents === false && { notifyParents: false }),
+    })
       .then(r => r.data),
 
   /** Archive un élève (suppression logique, restaurable depuis la corbeille). */
@@ -241,11 +245,43 @@ export const studentsApi = {
       hasSmartphone?: boolean
       preferredChannel?: string
       email?: string
+      conflictResolution?: GuardianConflictResolution
     },
   ) =>
     apiClient
       .post<{ success: boolean; data: StudentGuardian }>(`/admin/students/${studentId}/guardians`, body)
       .then((r) => r.data.data as StudentGuardian),
+
+  /** Retire le lien parent ↔ élève (le parent et ses autres enfants ne bougent pas). */
+  unlinkGuardian: (studentId: number, parentId: number, body: { reason?: string; confirmNoParentLeft?: boolean } = {}) =>
+    apiClient
+      .delete<{ success: boolean; data: { removed: true; remainingGuardians: number } }>(
+        `/admin/students/${studentId}/guardians/${parentId}`,
+        { data: body },
+      )
+      .then((r) => r.data.data),
+
+  /** Nouveau numéro pour cet élève seulement (le parent partagé n'est pas modifié). */
+  detachGuardian: (
+    studentId: number,
+    parentId: number,
+    body: { phone: string; firstName?: string; lastName?: string; conflictResolution?: GuardianConflictResolution },
+  ) =>
+    apiClient
+      .post<{ success: boolean; data: { parentId: number; phone: string; previousParentId: number } }>(
+        `/admin/students/${studentId}/guardians/${parentId}/detach`,
+        body,
+      )
+      .then((r) => r.data.data),
+
+  /** Copie les parents d'un frère / d'une sœur de l'école. */
+  linkSiblingGuardians: (studentId: number, siblingStudentId: number) =>
+    apiClient
+      .post<{ success: boolean; data: { linkedParentIds: number[]; alreadyLinked: number[] } }>(
+        `/admin/students/${studentId}/guardians/link-sibling`,
+        { siblingStudentId },
+      )
+      .then((r) => r.data.data),
 
   /** Transfert / réaffectation de classe (même école). */
   transferClass: (
@@ -330,6 +366,20 @@ export const studentsApi = {
         '/admin/students/numero-court/backfill',
       )
       .then((r) => r.data.data),
+
+  /** GET /admin/students/qr-code/status — élèves actifs de l'école sans QR de badge. */
+  qrCodeStatus: () =>
+    apiClient
+      .get<{ success: boolean; data: { missing: number; total: number } }>('/admin/students/qr-code/status')
+      .then((r) => r.data.data),
+
+  /** POST /admin/students/qr-code/backfill — génère les QR manquants, sans toucher aux QR existants. */
+  qrCodeBackfill: () =>
+    apiClient
+      .post<{ success: boolean; data: { generated: number; failed: number; remaining: number } }>(
+        '/admin/students/qr-code/backfill',
+      )
+      .then((r) => r.data.data),
 }
 
 export type BatchPhotoMatchKind = 'numeroCourt' | 'matricule'
@@ -360,6 +410,9 @@ export type BatchPhotosResult = {
 }
 
 export type StudentGuardian = {
+  /** Identifiant du parent (le backend renvoie `parentId`). */
+  parentId?: number
+  /** @deprecated ancien nom côté web — utiliser `parentId`. */
   id?: number
   firstName: string
   lastName: string
@@ -368,7 +421,12 @@ export type StudentGuardian = {
   isPrimary?: boolean
   notifyEnabled?: boolean
   email?: string | null
+  preferredChannel?: 'APP' | 'SMS' | 'WHATSAPP' | string
+  /** Autres enfants actuels de ce parent dans l'école (absent si le backend n'est pas à jour). */
+  otherChildren?: { id: number; name: string; className: string | null }[]
 }
+
+export type GuardianConflictResolution = 'link_existing' | 'create_separate_parent'
 
 export interface DuplicateCandidate {
   id: number

@@ -12,8 +12,11 @@ import { importApi } from '@/lib/admin/api'
 import type {
   ImportReportEntry, StudentDecision, StudentImportAnalysis, StudentRowAnalysis, StudentRowLevel,
 } from '@/lib/admin/api'
-import { useImportStatus, useImportUpload } from '@/lib/hooks/use-admin'
+import { useImportStatus, useImportUpload, useStudentProfileCategories } from '@/lib/hooks/use-admin'
 import { getApiErrorMessage } from '@/lib/api/client'
+import { useAuth } from '@/providers/auth-provider'
+import { canEditCategoryReferential } from '@/lib/admin/student-categories/permissions'
+import { UnknownImportCategories } from '@/components/admin/student-categories/unknown-import-categories'
 import { triggerBlobDownload } from '@/lib/download-blob'
 
 const PAGE_SIZE = 50
@@ -164,8 +167,32 @@ export function StudentImportWizard({
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [jobId, setJobId] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  /** Catégorie appliquée aux lignes sans catégorie — '' = tarif standard de la classe. */
+  const [defaultCategory, setDefaultCategory] = useState('')
 
   const upload = useImportUpload()
+  // Catégories facultatives : rien n'est chargé ni affiché pour une école à tarif unique.
+  const categoriesEnabled = analysis?.studentCategoriesEnabled === true
+  const unknownCategories = analysis?.unknownStudentCategories ?? []
+  const { data: profileCategories = [] } = useStudentProfileCategories({
+    enabled: categoriesEnabled || unknownCategories.length > 0,
+  })
+  const { user } = useAuth()
+  // Rattacher une écriture modifie le référentiel de l'école du compte : pas pour un import vers une autre école.
+  const canMapCategories = canEditCategoryReferential(user?.role) && schoolId == null
+  const selectableCategories = useMemo(
+    () => profileCategories.filter((c) => c.code !== 'STANDARD'),
+    [profileCategories],
+  )
+  const categoryLabel = useCallback(
+    (raw: string | null | undefined): string => {
+      // Case vide = catégorie par défaut de l'école (code STANDARD, parfois renommée « Ancien »).
+      if (!raw) return profileCategories.find((c) => c.code === 'STANDARD')?.name ?? 'Standard'
+      const key = raw.trim().toLowerCase()
+      return profileCategories.find((c) => c.code.toLowerCase() === key || c.name.toLowerCase() === key)?.name ?? raw
+    },
+    [profileCategories],
+  )
   const { data: job } = useImportStatus(jobId)
   const isDone = !!job && ['COMPLETED', 'PARTIAL', 'FAILED'].includes(job.status)
 
@@ -178,24 +205,37 @@ export function StudentImportWizard({
     setExpanded(new Set())
     setJobId(null)
     setError(null)
+    setDefaultCategory('')
     upload.reset()
   }, [upload])
 
   const handleFile = useCallback(
-    async (f: File) => {
+    async (
+      f: File,
+      category = '',
+      previous?: Record<number, StudentDecision>,
+      /** Lignes refusées à l'analyse précédente : elles reprennent la décision par défaut si elles passent. */
+      previouslyBlocked?: ReadonlySet<number>,
+    ) => {
       setError(null)
       if (!/\.(xlsx|csv)$/i.test(f.name)) return setError('Format invalide — uniquement .xlsx ou .csv')
       if (f.size > MAX_FILE_BYTES) return setError('Fichier trop volumineux — maximum 10 Mo')
       setAnalyzing(true)
-      setAnalysis(null)
+      if (!previous) setAnalysis(null)
       try {
-        const result = await importApi.analyzeStudents(f, schoolId)
+        const result = await importApi.analyzeStudents(f, schoolId, category || null)
         setFile(f)
         setAnalysis(result)
-        setDecisions(Object.fromEntries(result.rows.map((r) => [r.row, r.defaultDecision])))
-        setFilter(result.summary.orange + result.summary.red > 0 ? 'orange' : 'all')
-        setPage(1)
-        setExpanded(new Set())
+        // Ré-analyse (changement de catégorie par défaut) : on garde les choix déjà faits.
+        setDecisions(Object.fromEntries(result.rows.map((r) => {
+          const kept = previouslyBlocked?.has(r.row) ? undefined : previous?.[r.row]
+          return [r.row, kept && r.allowedDecisions.includes(kept) ? kept : r.defaultDecision]
+        })))
+        if (!previous) {
+          setFilter(result.summary.orange + result.summary.red > 0 ? 'orange' : 'all')
+          setPage(1)
+          setExpanded(new Set())
+        }
       } catch (err) {
         setError(getApiErrorMessage(err))
       } finally {
@@ -204,6 +244,18 @@ export function StudentImportWizard({
     },
     [schoolId],
   )
+
+  function changeDefaultCategory(code: string) {
+    setDefaultCategory(code)
+    if (file) void handleFile(file, code, decisions)
+  }
+
+  /** Après rattachement d'une catégorie inconnue : les lignes refusées peuvent redevenir importables. */
+  function reanalyze() {
+    if (!file || !analysis) return
+    const blocked = new Set(analysis.rows.filter((r) => r.allowedDecisions.length === 0).map((r) => r.row))
+    void handleFile(file, defaultCategory, decisions, blocked)
+  }
 
   const rows = analysis?.rows ?? []
 
@@ -261,7 +313,11 @@ export function StudentImportWizard({
         type: 'students',
         file,
         schoolId,
-        studentOptions: { decisions, fileHash: analysis.fileHash },
+        studentOptions: {
+          decisions,
+          fileHash: analysis.fileHash,
+          defaultStudentCategory: defaultCategory || null,
+        },
       })
       setJobId(res.jobId)
     } catch (err) {
@@ -428,6 +484,19 @@ export function StudentImportWizard({
 
   /* ───────── Étape 2 : revue à voyants ───────── */
   const s = analysis.summary
+  // Dès que l'école utilise des catégories : chaque ligne montre la catégorie retenue (case vide = catégorie par défaut).
+  const showCategoryColumn = categoriesEnabled
+  // Aperçu avant import : élèves qui seront créés / mis à jour, par catégorie retenue.
+  const categoryBreakdown = categoriesEnabled
+    ? [...rows
+        .filter((r) => r.allowedDecisions.length > 0 && effective(r) !== 'skip')
+        .reduce((acc, r) => {
+          const label = categoryLabel(r.student.studentCategory)
+          return acc.set(label, (acc.get(label) ?? 0) + 1)
+        }, new Map<string, number>())]
+        .sort((a, b) => b[1] - a[1])
+    : []
+  const colCount = showCategoryColumn ? 8 : 7
   const cards: { id: Filter; label: string; value: number; cls: string }[] = [
     { id: 'all', label: 'Lignes', value: s.total, cls: 'bg-zinc-50 text-zinc-800 ring-zinc-200' },
     { id: 'green', label: 'Prêts', value: s.green, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
@@ -463,6 +532,45 @@ export function StudentImportWizard({
           </button>
         ))}
       </div>
+
+      {categoriesEnabled && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white border border-zinc-200 px-4 py-3 text-xs text-zinc-600">
+          <label className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-zinc-700">Catégorie par défaut :</span>
+            <select
+              value={defaultCategory}
+              disabled={analyzing}
+              onChange={(e) => changeDefaultCategory(e.target.value)}
+              className="border border-zinc-200 rounded-lg px-2 py-1 bg-white"
+            >
+              <option value="">Aucune — tarif standard de la classe</option>
+              {selectableCategories.map((c) => (
+                <option key={c.id} value={c.code}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <span className="text-zinc-400">
+            {analyzing
+              ? 'Mise à jour de l’analyse…'
+              : 'Appliquée aux élèves sans catégorie dans le fichier. Une fiche existante garde sa catégorie.'}
+          </span>
+          {categoryBreakdown.length > 0 && (
+            <p className="basis-full text-zinc-600">
+              <span className="font-medium text-zinc-700">Répartition à l’import :</span>{' '}
+              {categoryBreakdown.map(([label, count]) => `${label} ${count}`).join(' · ')}
+              <span className="text-zinc-400"> — chaque élève reçoit les frais de sa catégorie.</span>
+            </p>
+          )}
+        </div>
+      )}
+
+      <UnknownImportCategories
+        unknown={unknownCategories}
+        categories={profileCategories}
+        canMap={canMapCategories}
+        reanalyzing={analyzing}
+        onReanalyze={reanalyze}
+      />
 
       {(s.orange > 0 || s.red > 0) && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white border border-zinc-200 px-4 py-3 text-xs text-zinc-600">
@@ -507,6 +615,9 @@ export function StudentImportWizard({
               <th className="text-left px-2 py-2 font-medium w-14">Ligne</th>
               <th className="text-left px-2 py-2 font-medium">Élève</th>
               <th className="text-left px-2 py-2 font-medium hidden md:table-cell">Classe</th>
+              {showCategoryColumn && (
+                <th className="text-left px-2 py-2 font-medium hidden md:table-cell">Catégorie</th>
+              )}
               <th className="text-left px-2 py-2 font-medium">Contrôle</th>
               <th className="text-left px-2 py-2 font-medium w-56">Décision</th>
               <th className="w-8" />
@@ -525,6 +636,11 @@ export function StudentImportWizard({
                     <td className="px-2 py-2 font-mono text-xs text-zinc-400">{r.row}</td>
                     <td className="px-2 py-2 font-medium text-zinc-900">{rowName(r)}</td>
                     <td className="px-2 py-2 text-zinc-600 hidden md:table-cell">{r.student.className || '—'}</td>
+                    {showCategoryColumn && (
+                      <td className="px-2 py-2 text-zinc-600 hidden md:table-cell">
+                        {categoryLabel(r.student.studentCategory)}
+                      </td>
+                    )}
                     <td className="px-2 py-2 text-xs">
                       {r.errors.length > 0 ? (
                         <span className="text-red-700">{r.errors[0].message}</span>
@@ -572,14 +688,14 @@ export function StudentImportWizard({
                   </tr>
                   {open && (
                     <tr>
-                      <td colSpan={7} className="p-0"><RowDetail r={r} /></td>
+                      <td colSpan={colCount} className="p-0"><RowDetail r={r} /></td>
                     </tr>
                   )}
                 </Fragment>
               )
             })}
             {pageRows.length === 0 && (
-              <tr><td colSpan={7} className="px-5 py-10 text-center text-zinc-400">Aucune ligne dans ce filtre.</td></tr>
+              <tr><td colSpan={colCount} className="px-5 py-10 text-center text-zinc-400">Aucune ligne dans ce filtre.</td></tr>
             )}
           </tbody>
         </table>

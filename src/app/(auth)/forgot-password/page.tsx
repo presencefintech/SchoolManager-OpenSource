@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -12,12 +13,20 @@ import { cn } from '@/lib/utils'
 import { resolveApiErrorMessage } from '@/lib/auth/security-errors'
 
 const forgotSchema = z.object({
-  email: z.string().email('Adresse email invalide'),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, 'Indiquez votre email ou votre numéro de téléphone')
+    .refine(
+      (v) => (v.includes('@') ? z.string().email().safeParse(v).success : v.replace(/\D/g, '').length >= 8),
+      'Email ou numéro de téléphone invalide',
+    ),
 })
 
 type ForgotForm = z.infer<typeof forgotSchema>
 
 export default function ForgotPasswordPage() {
+  const router = useRouter()
   const [serverError, setServerError] = useState('')
   const [sent, setSent] = useState(false)
 
@@ -29,17 +38,20 @@ export default function ForgotPasswordPage() {
 
   async function onSubmit(values: ForgotForm) {
     setServerError('')
+    const identifier = values.identifier.trim()
+    const isEmail = identifier.includes('@')
     try {
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify(isEmail ? { email: identifier } : { phone: identifier }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         throw new Error(resolveApiErrorMessage(data, 'Erreur lors de la demande.'))
       }
-      setSent(true)
+      if (isEmail) setSent(true)
+      else router.push(`/reset-password?phone=${encodeURIComponent(identifier)}`)
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'Erreur lors de la demande.')
     }
@@ -105,36 +117,37 @@ export default function ForgotPasswordPage() {
               <div className="mb-6">
                 <h2 className="text-lg font-semibold text-zinc-900">Mot de passe oublié</h2>
                 <p className="text-sm text-zinc-400 mt-1">
-                  Indiquez votre email, nous vous enverrons un lien de réinitialisation.
+                  Indiquez votre email (lien de réinitialisation) ou votre numéro de téléphone (code par SMS).
                 </p>
               </div>
 
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
                 <div className="space-y-1.5">
-                  <label htmlFor="email" className="block text-xs font-medium text-zinc-500 uppercase tracking-wide">
-                    Email
+                  <label htmlFor="identifier" className="block text-xs font-medium text-zinc-500 uppercase tracking-wide">
+                    Email ou téléphone
                   </label>
                   <div className="relative">
                     <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-300 pointer-events-none" />
                     <input
-                      {...register('email')}
-                      id="email"
-                      type="email"
-                      autoComplete="email"
+                      {...register('identifier')}
+                      id="identifier"
+                      type="text"
+                      inputMode="email"
+                      autoComplete="username"
                       autoFocus
-                      placeholder="admin@ecole.sn"
+                      placeholder="email ou +243…"
                       className={cn(
                         'w-full pl-10 pr-3.5 py-2.5 rounded-xl border bg-white text-sm text-zinc-900 outline-none transition-all',
                         'placeholder:text-zinc-300',
                         'focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-400',
-                        errors.email
+                        errors.identifier
                           ? 'border-red-300 bg-red-50/50 focus:ring-red-500/20 focus:border-red-400'
                           : 'border-zinc-200 hover:border-zinc-300',
                       )}
                     />
                   </div>
-                  {errors.email && (
-                    <p className="text-xs text-red-500">{errors.email.message}</p>
+                  {errors.identifier && (
+                    <p className="text-xs text-red-500">{errors.identifier.message}</p>
                   )}
                 </div>
 
@@ -157,7 +170,7 @@ export default function ForgotPasswordPage() {
                   )}
                 >
                   {isSubmitting && <Loader2 size={15} className="animate-spin" />}
-                  {isSubmitting ? 'Envoi…' : 'Envoyer le lien'}
+                  {isSubmitting ? 'Envoi…' : 'Continuer'}
                 </button>
               </form>
             </>

@@ -1,9 +1,9 @@
 'use client'
 
-import { forwardRef, useMemo } from 'react'
+import { forwardRef, useMemo, useState } from 'react'
 import type { StudentCardData } from '@/types/student-card'
-import type { StudentCardAssets } from '@/lib/student-card/resolve-assets'
-import { CARD, mm } from '@/lib/student-card/card-layout'
+import type { QrVector, StudentCardAssets } from '@/lib/student-card/resolve-assets'
+import { CARD, CARD_QR_COLOR, mm } from '@/lib/student-card/card-layout'
 import { fitFontSize } from '@/lib/student-card/fit-font'
 import { STATUS_COLORS } from '@/lib/student-card/card-dimensions'
 import { resolveCardTheme } from '@/lib/student-card/card-theme'
@@ -17,10 +17,97 @@ export interface StudentCardPreviewProps {
   data: StudentCardData
   assets: StudentCardAssets
   className?: string
+  /** Aucune source de la photo n'a pu s'afficher */
+  onPhotoUnavailable?: () => void
 }
 
 const LABEL = '#94a3b8'
 const WHITE = '#ffffff'
+
+/**
+ * Essaie l'adresse d'origine (chemin du profil), puis la copie préparée pour le PDF.
+ * Si tout échoue, les initiales s'affichent : jamais d'icône d'image cassée sur un badge.
+ */
+function CardPhoto({
+  assets,
+  initials,
+  accent,
+  onUnavailable,
+}: {
+  assets: StudentCardAssets
+  initials: string
+  accent: string
+  onUnavailable?: () => void
+}) {
+  const sources = useMemo(
+    () => [...new Set([assets.photoDisplaySrc, assets.photoSrc].filter((s): s is string => Boolean(s)))],
+    [assets.photoDisplaySrc, assets.photoSrc],
+  )
+  const [index, setIndex] = useState(0)
+  const src = sources[index]
+  const frame = {
+    width: CARD.photo.width,
+    height: CARD.photo.height,
+    display: 'block',
+    borderRadius: 3,
+    border: `${CARD.photo.borderWidth}px solid ${accent}`,
+    boxShadow: '0 1px 3px rgba(15,23,42,0.12)',
+    boxSizing: 'border-box',
+  } as const
+
+  if (!src) {
+    return (
+      <div
+        style={{
+          ...frame,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#e2e8f0',
+          color: '#334155',
+          fontWeight: 800,
+          fontSize: 22,
+        }}
+      >
+        {initials}
+      </div>
+    )
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      onError={() => {
+        // Plus aucune vraie copie de la photo : seules les initiales peuvent encore s'afficher
+        if (assets.photoLoadFailed || index + 1 >= sources.length) onUnavailable?.()
+        setIndex(index + 1)
+      }}
+      style={{ ...frame, objectFit: 'cover', objectPosition: 'center top' }}
+    />
+  )
+}
+
+function CardQr({ qr }: { qr: QrVector }) {
+  return (
+    <svg
+      className="student-card-qr-image"
+      viewBox={`0 0 ${qr.size} ${qr.size}`}
+      width={CARD.qr.imageSize}
+      height={CARD.qr.imageSize}
+      shapeRendering="crispEdges"
+      style={{ display: 'block', backgroundColor: WHITE }}
+      aria-hidden
+    >
+      <path
+        fill={CARD_QR_COLOR}
+        d={qr.runs.map(({ x, y, width }) => `M${x} ${y}h${width}v1h-${width}z`).join('')}
+      />
+    </svg>
+  )
+}
 
 function MicroLabel({ children, color = LABEL }: { children: string; color?: string }) {
   return (
@@ -96,7 +183,7 @@ function DetailRow({
  * Ni date ni lieu de naissance : ce n'est pas une pièce d'identité (carte d'élève = État).
  */
 export const StudentCardPreview = forwardRef<HTMLDivElement, StudentCardPreviewProps>(
-  function StudentCardPreview({ data, assets, className }, ref) {
+  function StudentCardPreview({ data, assets, className, onPhotoUnavailable }, ref) {
     const theme = resolveCardTheme(data.cardTheme)
     const stripeColor = STATUS_COLORS[data.financialStatus]
     const genderLabel = formatGenderLabel(data.gender)
@@ -371,21 +458,12 @@ export const StudentCardPreview = forwardRef<HTMLDivElement, StudentCardPreviewP
               alignSelf: 'flex-start',
             }}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={assets.photoSrc}
-              alt=""
-              draggable={false}
-              style={{
-                width: CARD.photo.width,
-                height: CARD.photo.height,
-                objectFit: 'cover',
-                objectPosition: 'center top',
-                display: 'block',
-                borderRadius: 3,
-                border: `1.5px solid ${theme.accent}`,
-                boxShadow: '0 1px 3px rgba(15,23,42,0.12)',
-              }}
+            <CardPhoto
+              key={`${assets.photoDisplaySrc ?? ''}|${assets.photoSrc.length}`}
+              assets={assets}
+              initials={`${data.firstName.trim()[0] ?? ''}${data.lastName.trim()[0] ?? ''}`.toUpperCase() || '?'}
+              accent={theme.accent}
+              onUnavailable={onPhotoUnavailable}
             />
             <div
               aria-hidden
@@ -569,19 +647,7 @@ export const StudentCardPreview = forwardRef<HTMLDivElement, StudentCardPreviewP
                 boxShadow: '0 2px 6px rgba(15,23,42,0.08)',
               }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={assets.qrDataUrl}
-                alt=""
-                draggable={false}
-                className="student-card-qr-image"
-                style={{
-                  width: CARD.qr.imageSize,
-                  height: CARD.qr.imageSize,
-                  objectFit: 'contain',
-                  display: 'block',
-                }}
-              />
+              {assets.qr ? <CardQr qr={assets.qr} /> : null}
             </div>
             <p
               style={{

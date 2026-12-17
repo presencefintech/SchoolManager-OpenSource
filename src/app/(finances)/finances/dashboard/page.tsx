@@ -20,6 +20,7 @@ import {
 import { GuichetOnlinePaymentsBanner } from '@/components/finance/guichet-online-payments-banner'
 import { CashLiveTape } from '@/components/finance/cash-live-tape'
 import { CashJournalReport } from '@/components/finance/cash-journal-report'
+import { PromisesDuePanel } from '@/components/finance/promises/promises-due-panel'
 import { ClassCollectionRank } from '@/components/finance/class-collection-rank'
 import { FinanceAiInsightsPanel } from '@/components/admin/finance/FinanceAiInsightsPanel'
 import { useFinanceRealtimeStatus } from '@/lib/finance/hooks/finance-realtime-provider'
@@ -327,6 +328,8 @@ export default function FinanceDashboardPage() {
           </Link>
         </div>
       )}
+
+      <PromisesDuePanel />
 
       <ClassCollectionRank rows={g?.classRanking} />
 

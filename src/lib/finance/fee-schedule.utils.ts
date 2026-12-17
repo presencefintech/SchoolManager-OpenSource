@@ -19,11 +19,22 @@ export function monthAfter(monthYear: string): string {
   return `${year}-${String(month).padStart(2, '0')}`
 }
 
-export function feeScheduleLineKey(line: Pick<FeeScheduleLineDto, 'feeStructureId' | 'monthYear'>): string {
+export function feeScheduleLineKey(
+  line: Pick<FeeScheduleLineDto, 'feeStructureId' | 'monthYear'> & Pick<Partial<FeeScheduleLineDto>, 'obligationId'>,
+): string {
+  // Échéances sans barème : plusieurs dans le même mois, la dette les distingue.
+  if (line.obligationId != null) return `o:${line.obligationId}`
   return `${line.feeStructureId}:${line.monthYear ?? ''}`
 }
 
+/** Échéance sans barème (« Créer un frais ») : réglée par sa dette, pas par un barème. */
+export function isStandaloneObligationLine(line: Pick<FeeScheduleLineDto, 'feeStructureId'> & Pick<Partial<FeeScheduleLineDto>, 'obligationId'>): boolean {
+  return line.feeStructureId == null && line.obligationId != null
+}
+
 export function isPayableFeeLine(line: FeeScheduleLineDto): boolean {
+  // Une échéance sans barème peut aussi se payer d'avance (mois à venir).
+  if (isStandaloneObligationLine(line)) return lineRemainingAmount(line) > 0.01
   return PAYABLE_STATUSES.has(line.status)
 }
 
@@ -32,8 +43,8 @@ export function filterPayableFeeLines(lines: FeeScheduleLineDto[]): FeeScheduleL
   return lines.filter(isPayableFeeLine)
 }
 
-function groupLinesByStructure(lines: FeeScheduleLineDto[]): Map<number, FeeScheduleLineDto[]> {
-  const map = new Map<number, FeeScheduleLineDto[]>()
+function groupLinesByStructure(lines: FeeScheduleLineDto[]): Map<number | null, FeeScheduleLineDto[]> {
+  const map = new Map<number | null, FeeScheduleLineDto[]>()
   for (const line of lines) {
     const group = map.get(line.feeStructureId) ?? []
     group.push(line)
@@ -45,7 +56,7 @@ function groupLinesByStructure(lines: FeeScheduleLineDto[]): Map<number, FeeSche
 /** Lignes mensuelles d'un barème, triées chronologiquement. */
 export function getStructureMonthlyLines(
   lines: FeeScheduleLineDto[],
-  feeStructureId: number,
+  feeStructureId: number | null,
 ): FeeScheduleLineDto[] {
   return lines
     .filter((l) => l.feeStructureId === feeStructureId && l.billingPeriod === 'MONTHLY' && l.monthYear)
@@ -183,9 +194,10 @@ export function buildPaymentFeeLines(
   obligationByFeeStructureId?: Map<number, number>,
 ): PaymentFeeLinePayload[] {
   return selections.map(({ line, amount }) => {
-    const obligationId = obligationByFeeStructureId?.get(line.feeStructureId)
+    if (isStandaloneObligationLine(line)) return { obligationId: line.obligationId!, amount }
+    const obligationId = line.feeStructureId != null ? obligationByFeeStructureId?.get(line.feeStructureId) : undefined
     return {
-      feeStructureId: line.feeStructureId,
+      feeStructureId: line.feeStructureId ?? undefined,
       monthYear: line.monthYear ?? undefined,
       amount,
       ...(obligationId != null ? { obligationId } : {}),

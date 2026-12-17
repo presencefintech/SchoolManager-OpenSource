@@ -17,6 +17,33 @@ import type {
   SessionEnrollment,
 } from '@/types/admin'
 
+/** Année scolaire (GET /admin/enrollments/sessions). */
+export interface AcademicSessionItem {
+  id: number
+  label: string
+  isCurrent: boolean
+  status: string
+  /** Réglage enregistré (null = dates de l'année). */
+  feeBillingStartMonth?: string | null
+  feeBillingEndMonth?: string | null
+  /** Période effective des frais mensuels. */
+  billingStartMonth?: string
+  billingEndMonth?: string
+  billingMonthCount?: number
+}
+
+export interface SessionBillingWindowResult {
+  id: number
+  label: string
+  feeBillingStartMonth: string | null
+  feeBillingEndMonth: string | null
+  billingStartMonth: string
+  billingEndMonth: string
+  monthCount: number
+  /** Échéances déjà créées hors de la nouvelle période (non modifiées). */
+  obligationsOutsideWindow: number
+}
+
 export const enrollmentsApi = {
   list: (params?: { page?: number; limit?: number; search?: string; status?: string }) =>
     apiClient.get<{ success: boolean; data: { data?: unknown[]; meta?: Record<string, unknown> } }>('/admin/enrollments', { params })
@@ -148,8 +175,17 @@ export const enrollmentsApi = {
       .then((r) => r.data.data),
 
   listSessions: () =>
-    apiClient.get<{ success: boolean; data: Array<{ id: number; label: string; isCurrent: boolean; status: string }> }>('/admin/enrollments/sessions')
+    apiClient.get<{ success: boolean; data: AcademicSessionItem[] }>('/admin/enrollments/sessions')
       .then((r) => r.data.data ?? []),
+
+  /** Mois de début / fin des frais mensuels (null + null = dates de l'année). */
+  updateSessionBillingWindow: (sessionId: number, body: { startMonth: string | null; endMonth: string | null }) =>
+    apiClient
+      .patch<{ success: boolean; data: SessionBillingWindowResult }>(
+        `/admin/enrollments/sessions/${sessionId}/billing-window`,
+        body,
+      )
+      .then((r) => r.data.data),
 
   openSession: (label?: string) =>
     apiClient

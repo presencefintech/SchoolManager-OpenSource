@@ -8,6 +8,7 @@ import { AdminModuleHero } from '@/components/admin/shared/admin-module-hero'
 import { AcademicTermStatusBadge } from '@/components/admin/grades/academic-term-status-badge'
 import { currentAcademicYear } from '@/components/admin/grades/grades-utils'
 import { GradebookGrid } from '@/components/teacher/gradebook-grid'
+import { gradeHistoryApi } from '@/lib/grades/history.api'
 import {
   EvaluationFormModal,
   type EvaluationFormValues,
@@ -285,6 +286,7 @@ function AdminGradebookInner() {
               grid={grid}
               queryKey={gridKey}
               upsertGrades={adminGradesApi.upsertGrades}
+              loadHistory={gradeHistoryApi.admin}
               onExportBulletin={async (studentId) => {
                 const html = await adminGradesApi.periodBulletinHtml(studentId, {
                   term,
@@ -308,9 +310,11 @@ function AdminGradebookInner() {
                   <AcademicTermStatusBadge status={grid.termStatus} />
                 </div>
                 <p className="mt-2 text-xs text-zinc-500">
-                  {grid.writable
-                    ? 'Saisie autorisée (admin override si verrouillé).'
-                    : 'Saisie bloquée pour ce trimestre.'}
+                  {!grid.writable
+                    ? 'Saisie bloquée : période verrouillée (vous n’avez pas la dérogation).'
+                    : grid.termStatus === 'LOCKED'
+                      ? 'Période verrouillée : modification en dérogation, motif obligatoire, tracée au journal.'
+                      : 'Saisie autorisée.'}
                 </p>
                 <dl className="mt-3 space-y-2 text-sm">
                   <div className="flex justify-between">

@@ -95,3 +95,47 @@ describe('previewFeeLines — mêmes libellés que le serveur', () => {
     expect(lines.map((l) => l.name)).toEqual(['Minerval — T1', 'Minerval — T2', 'Minerval — T3'])
   })
 })
+
+describe('fee-creation-form — prix par catégorie', () => {
+  const byCategory = (patch: Partial<FeeCreationFormValues> = {}) =>
+    form({
+      scheduleType: 'MONTHLY',
+      amount: '50',
+      dueDayOfMonth: '5',
+      priceMode: 'BY_CATEGORY',
+      categoryPrices: [
+        { code: 'ANCIEN', amount: '40' },
+        { code: 'NOUVEAU', amount: '' },
+      ],
+      ...patch,
+    })
+
+  it('envoie les prix renseignés ; une catégorie laissée vide paie le prix Standard', () => {
+    expect(toCreateFeePayload(byCategory(), ctx)).toMatchObject({
+      amount: 50,
+      appliesToAll: true,
+      categoryPrices: [{ studentCategory: 'ANCIEN', amount: 40 }],
+    })
+  })
+
+  it('n’envoie jamais de restriction de catégories avec des prix par catégorie', () => {
+    const payload = toCreateFeePayload(byCategory({ studentCategories: ['ANCIEN'], scope: 'CLASSES', scopeIds: [4] }), ctx)
+    expect(payload.studentCategories).toBeUndefined()
+    expect(payload.classIds).toEqual([4])
+  })
+
+  it('« même prix pour tous » : aucun prix par catégorie envoyé', () => {
+    expect(toCreateFeePayload(byCategory({ priceMode: 'SAME' }), ctx).categoryPrices).toBeUndefined()
+  })
+
+  it('exige au moins un prix valide et refuse les tranches', () => {
+    expect(feeCreationSchema.safeParse(byCategory({ categoryPrices: [{ code: 'ANCIEN', amount: '' }] })).success).toBe(false)
+    expect(feeCreationSchema.safeParse(byCategory({ categoryPrices: [{ code: 'ANCIEN', amount: 'abc' }] })).success).toBe(false)
+    expect(
+      feeCreationSchema.safeParse(
+        byCategory({ scheduleType: 'INSTALLMENT', installments: quarterlyInstallments(2026).map((i) => ({ ...i, amount: '10' })) }),
+      ).success,
+    ).toBe(false)
+    expect(feeCreationSchema.safeParse(byCategory()).success).toBe(true)
+  })
+})

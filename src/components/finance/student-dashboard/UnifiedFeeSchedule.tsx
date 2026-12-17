@@ -54,7 +54,7 @@ export function UnifiedFeeSchedule({
     if (!selection || !onSelectYear) return []
     const byStructure = new Map<number, { label: string; count: number }>()
     for (const line of getSelectableFeeLines(lines)) {
-      if (line.billingPeriod !== 'MONTHLY') continue
+      if (line.billingPeriod !== 'MONTHLY' || line.feeStructureId == null) continue
       const entry = byStructure.get(line.feeStructureId) ?? {
         label: getStructureMonthlyLines(lines, line.feeStructureId)[0]?.categoryName ?? line.categoryName,
         count: 0,

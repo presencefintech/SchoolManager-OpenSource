@@ -62,6 +62,8 @@ export const invitationsApi = {
         message: string
         emailSent?: boolean
         smsSent?: boolean
+        emailError?: string
+        smsError?: string
         whatsappDeepLink?: string | null
         whatsappReady?: boolean
         whatsappError?: string

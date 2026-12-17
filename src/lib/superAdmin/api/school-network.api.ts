@@ -60,12 +60,22 @@ export type SchoolNetworkOverview = {
     period: { from: string; to: string }
     currency: string
     localCollected: { amount: number; count: number }
-    crossSiteTotal: { amount: number; count: number }
+    /** `amount` / `count` : encaissé sur 30 jours ; `outstanding` : reste à reverser à ce jour. */
+    crossSiteTotal: { amount: number; count: number; outstanding?: number }
     positions: Array<{
+      /** Caisse qui a encaissé ; absente tant que le backend n'est pas déployé. */
+      fromSchoolId?: number
+      fromSchoolName?: string
       enrollmentSchoolId: number
       enrollmentSchoolName: string
+      /** Encaissé au hub sur 30 jours pour ce campus. */
       amountDueToCampus: number
       paymentCount: number
+      /** Absents tant que le backend n'est pas déployé. */
+      currency?: string
+      settledToDate?: number
+      balance?: number
+      outstanding?: number
     }>
     summaryLabel: string
   } | null
